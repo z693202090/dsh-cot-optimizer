@@ -1,5 +1,10 @@
 # 思维链优化（CoT optimizer）
 
+[![check](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v1.0.0)
+[![DSH plugin](https://img.shields.io/badge/DSH-plugin-6f42c1.svg)](https://github.com/deepseek-ai/deepseek-harness)
+
 记录不同思维链路径执行类似任务时的 token 消耗，归纳成可复核、可开关的执行规则，并把启用的规则注入后续请求的系统提示。
 
 ## 安装
