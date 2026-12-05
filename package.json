@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-cot-optimizer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Record token usage along different CoT paths and turn it into reviewable execution rules.",

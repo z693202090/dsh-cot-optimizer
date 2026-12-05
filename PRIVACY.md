@@ -1,6 +1,6 @@
 # 隐私与风险评估（Privacy & Risk Review）
 
-- 审查对象：`@local/dsh-cot-optimizer`（v1.0.0，含隐私控制更新）
+- 审查对象：`@local/dsh-cot-optimizer`（v1.1.0，含隐私控制更新）
 - 审查范围：Host 插件（`index.js`）、客户端面板（`client.js`）、状态文件、面板 HTTP API、模型工具与 `/cot-rules` 命令
 - 结论摘要：**适合单用户本机使用**。默认不自动回填、提示保存长度可调、可按会话删除、模型/启发式规则默认未审阅且不注入。多用户共享 profile 或处理高敏感提示仍需额外隔离。
 
