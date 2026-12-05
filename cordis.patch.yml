@@ -1,0 +1,4 @@
+- insert:
+    - id: cot-optimizer
+      name: '@local/dsh-cot-optimizer'
+      config: {}

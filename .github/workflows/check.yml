@@ -1,0 +1,23 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  syntax-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax and manifest checks
+        run: |
+          node --check index.js
+          node --check client.js
+          node -e "for (const f of ['package.json', 'locale/en.json', 'locale/zh.json']) JSON.parse(require('node:fs').readFileSync(f, 'utf8'))"
+      - name: Host tests
+        run: |
+          node test/command.test.mjs
+          node test/panel.test.mjs

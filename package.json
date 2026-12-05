@@ -1,0 +1,45 @@
+{
+  "name": "@local/dsh-cot-optimizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Record token usage along different CoT paths and turn it into reviewable execution rules.",
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "chain-of-thought",
+    "token-usage",
+    "meta-rules"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/z693202090/dsh-cot-optimizer.git"
+  },
+  "bugs": {
+    "url": "https://github.com/z693202090/dsh-cot-optimizer/issues"
+  },
+  "homepage": "https://github.com/z693202090/dsh-cot-optimizer#readme",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

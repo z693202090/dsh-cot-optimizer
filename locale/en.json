@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CoT optimizer",
+    "description": "Adds a CoT optimizer panel to the left sidebar. It records token usage and path features per turn (live and by backfilling stored sessions), groups similar tasks, compares short and long chain-of-thought paths, accepts heuristic, model-written, and hand-written meta-rules, and injects only the rules you enable as system-prompt context. Statistics store metrics plus the first 200 characters of each task prompt for grouping; full reasoning is never stored. The plugin targets Chinese-language users: generated rules and the injected rule text are Chinese; the English locale only covers basic UI labels."
+  }
+}
