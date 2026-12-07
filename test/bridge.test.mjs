@@ -120,8 +120,9 @@ try {
   const onSession = captured.handlers['session/event']?.[0]
   const onPreStep = captured.handlers['agent/pre-step']?.[0]
   check('trigger handlers registered', onSession !== undefined && onPreStep !== undefined)
-  const session = { id: 'session-p', header: { cwd: process.cwd() } }
+  const session = { id: 'session-p', header: { cwd: process.cwd(), agentPreset: 'standard' } }
   onSession(session, { type: 'turn/start', data: { turn: 2 } })
+  onSession(session, { type: 'user/message', data: { turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: '测试任务' }] } })
   for (let step = 0; step < 13; step++) onSession(session, { type: 'step/start', data: { turn: 2 } })
   onSession(session, { type: 'tool/result', data: { message: { isError: true } } })
   onSession(session, { type: 'tool/result', data: { message: { isError: true } } })
@@ -132,6 +133,7 @@ try {
     signal: { aborted: false },
   }, async () => ({ kind: 'continue', messages: [] }))
   check('trigger injects one short hint', decision.messages?.length === 1 && decision.messages[0].content[0].text.includes('cot-optimizer 监控'), decision)
+  check('trigger includes matched rule', decision.messages?.[0]?.content?.[0]?.text?.includes('手工规则正文'), decision.messages?.[0]?.content?.[0]?.text)
 
   const deleted = await call(route, 'POST', { action: 'deleteSession', sessionId: 'session-p' })
   check('deleteSession through core', deleted.json.deletedSession?.removed === 4 && deleted.json.records === 0, deleted.json.deletedSession)

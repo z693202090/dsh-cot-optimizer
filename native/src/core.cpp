@@ -895,6 +895,39 @@ static json dispatch(const std::string& command, const json& input) {
   }
   if (command == "panel") return panelState(state, input.value("range", "all"));
   if (command == "stats") return statsText(state, input.value("task", ""));
+  if (command == "match") {
+    const std::string prompt = input.value("prompt", "");
+    const std::string preset = input.value("preset", "");
+    const std::string signature = signatureOf(prompt, preset);
+    std::vector<json> exact;
+    std::vector<json> global;
+    for (const auto& rule : state["rules"]) {
+      if (!rule.value("enabled", false) || !rule.value("trusted", false)) continue;
+      const std::string ruleSignature = rule.value("signature", "");
+      if (ruleSignature == signature) exact.push_back(rule);
+      else if (ruleSignature.empty()) global.push_back(rule);
+    }
+    auto orderRules = [](std::vector<json>& rules) {
+      std::sort(rules.begin(), rules.end(), [](const json& a, const json& b) {
+        int left = sourceOrder(a.value("source", "heuristic"));
+        int right = sourceOrder(b.value("source", "heuristic"));
+        if (left != right) return left < right;
+        return a.value("createdAt", int64_t(0)) < b.value("createdAt", int64_t(0));
+      });
+    };
+    orderRules(exact);
+    orderRules(global);
+    json selected = json::array();
+    for (const auto& rule : exact) {
+      if (selected.size() >= 2) break;
+      selected.push_back(rule);
+    }
+    for (const auto& rule : global) {
+      if (selected.size() >= 2) break;
+      selected.push_back(rule);
+    }
+    return {{"signature", signature}, {"rules", selected}};
+  }
   if (command == "injection") return {{"injection", injection(state)}};
   if (command == "status") {
     int64_t tokens = 0;

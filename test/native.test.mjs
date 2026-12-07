@@ -69,6 +69,9 @@ try {
 
   const gated = call('injection', {}).injection
   check('untrusted model rule is not injected', gated.enabled === 1 && gated.untrusted === 1 && !gated.text.includes('模型规则'), gated)
+  const matched = call('match', { prompt: '测试任务：检查导出', preset: 'standard' })
+  check('match returns task signature', matched.signature === 'standard|测试任务 检查导出', matched.signature)
+  check('match selects trusted rule only', matched.rules.length === 1 && matched.rules[0].text === '手工规则', matched.rules)
 
   call('rules', { action: 'update', id: model.id, trusted: true })
   const trusted = call('injection', {}).injection
