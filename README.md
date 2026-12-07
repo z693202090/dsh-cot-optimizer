@@ -2,7 +2,7 @@
 
 [![check](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-2.0.2-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.2)
+[![version](https://img.shields.io/badge/version-2.0.3-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.3)
 [![DSH plugin](https://img.shields.io/badge/DSH-plugin-6f42c1.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
 记录不同思维链路径执行类似任务时的 token 消耗，归纳成可复核、可开关的执行规则，并把启用的规则注入后续请求的系统提示。
@@ -117,7 +117,7 @@ Linux/macOS 需按主机平台设置 `COT_CORE` 指向编译出的二进制；Wi
 | 筛选 | 签名搜索、模型筛选、主会话/子代理、**时间范围（全部/7 天/30 天）**、只看可对比（≥2 个步数桶） |
 | 最近轮次 | 最近 80 轮中的前 20 条：时间、签名、模型、来源、步数、token、结果（任务提示截断 80 字符）；可按会话删除 |
 | 规则 | 来源/覆盖/审阅/启用徽章、作用签名、启用开关、标记审阅、编辑/删除（启发式不可编辑）、二次确认 |
-| 回填与隐私 | 自动回填开关（默认关）、任务提示保存长度（0–200，默认 200）、**触发式优化 L1 开关（默认关）**；只影响之后的记录 |
+| 回填与隐私 | 自动回填开关（默认关）、任务提示保存长度（0–200，默认 200）、**触发式优化 L1 开关（默认关；开启后暂停常驻注入）**；只影响之后的记录 |
 | 模型总结 | 目标会话下拉（自动=最近活跃）+「让模型总结」按钮，直接触发 `/cot-rules`；无运行会话时禁用 |
 | 注入预览 | 展开可见最终注入文本与字符数；覆盖/未审阅规则会显示抑制与未注入条数；超过 6000 字符会标注截断 |
 | 规则效果 | 已启用规则显示启用前后平均 token 与差值（同任务口径 / 全局口径） |
@@ -176,9 +176,10 @@ cot_optimizer { action: "rules", ruleId: "r-...", text: "..." }    # 更新
 
 ## 触发式优化（L1 原型，默认关闭）
 
-除了把已启用规则注入系统提示，插件还提供一条**监控 + 触发**路径：
+开启「触发式优化（L1）」后，插件**暂停常驻规则注入**，改用**监控 + 触发**路径：
 
 - 开关：面板「回填与隐私」→「触发式优化（L1）」，默认关闭。
+- 模式：开启后 `systemPrompt.context` 返回空字符串，常驻规则注入暂停；规则仍保留在库中，L2 再按签名定向注入。
 - 监控：插件实时观察当前回合的步数、工具失败、推理字符、重复工具调用。
 - 触发条件（满足任一）：
   - 步数 ≥ 12
