@@ -135,7 +135,7 @@ try {
   check('trigger injects one short hint', decision.messages?.length === 1 && decision.messages[0].content[0].text.includes('cot-optimizer 监控'), decision)
   check('trigger includes matched rule', decision.messages?.[0]?.content?.[0]?.text?.includes('手工规则正文'), decision.messages?.[0]?.content?.[0]?.text)
 
-  const hard = await call(route, 'POST', { action: 'updateSettings', hardGuardEnabled: true })
+  const hard = await call(route, 'POST', { action: 'updateSettings', hardGuardEnabled: true, hardGuardMode: 'cancel' })
   check('hard guard setting enabled', hard.json.settings?.hardGuardEnabled === true, hard.json.settings)
   let cancelled = false
   let replan = null
@@ -146,16 +146,31 @@ try {
   }
   onSession(session, { type: 'turn/start', data: { turn: 3 } })
   onSession(session, { type: 'user/message', data: { turn: 3, source: { kind: 'user' }, content: [{ type: 'text', text: '测试任务' }] } })
-  for (let step = 0; step < 20; step++) onSession(session, { type: 'step/start', data: { turn: 3 } })
+  for (let step = 0; step < 70; step++) onSession(session, { type: 'step/start', data: { turn: 3 } })
   const hardDecision = await onPreStep({
     agent: hardAgent,
     messages: [],
-    step: 21,
+    step: 71,
     signal: { aborted: false },
   }, async () => ({ kind: 'continue', messages: [] }))
   check('hard guard cancels turn', cancelled === true)
   check('hard guard queues replan', replan?.content?.[0]?.text?.includes('cot-optimizer 硬保护') === true, replan)
   check('hard guard returns original decision', hardDecision.messages?.length === 0, hardDecision)
+
+  await call(route, 'POST', { action: 'updateSettings', hardGuardMode: 'warn' })
+  cancelled = false
+  replan = null
+  onSession(session, { type: 'turn/start', data: { turn: 4 } })
+  onSession(session, { type: 'user/message', data: { turn: 4, source: { kind: 'user' }, content: [{ type: 'text', text: '测试任务' }] } })
+  for (let step = 0; step < 70; step++) onSession(session, { type: 'step/start', data: { turn: 4 } })
+  const warnDecision = await onPreStep({
+    agent: hardAgent,
+    messages: [],
+    step: 71,
+    signal: { aborted: false },
+  }, async () => ({ kind: 'continue', messages: [] }))
+  check('hard warn does not cancel', cancelled === false && replan === null)
+  check('hard warn appends warning', warnDecision.messages?.[0]?.content?.[0]?.text?.includes('硬保护·告警') === true, warnDecision)
 
   const deleted = await call(route, 'POST', { action: 'deleteSession', sessionId: 'session-p' })
   check('deleteSession through core', deleted.json.deletedSession?.removed === 4 && deleted.json.records === 0, deleted.json.deletedSession)

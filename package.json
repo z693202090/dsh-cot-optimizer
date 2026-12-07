@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-cot-optimizer",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "private": true,
   "type": "module",
   "description": "C++ host core for recording CoT token usage and turning it into reviewable execution rules.",

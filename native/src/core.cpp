@@ -248,17 +248,21 @@ static json emptyState() {
       {"version", 1},
       {"records", json::array()},
       {"rules", json::array()},
-      {"settings", {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}}},
+      {"settings", {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}}},
       {"backfill", {{"status", "idle"}, {"scanned", 0}, {"recorded", 0}, {"failed", 0}, {"startedAt", nullptr}, {"finishedAt", nullptr}}},
   };
 }
 
 static json normalizeSettings(const json& raw) {
-  json settings = {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}};
+  json settings = {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}};
   if (raw.is_object()) {
     if (raw.contains("autoBackfill") && raw["autoBackfill"].is_boolean()) settings["autoBackfill"] = raw["autoBackfill"];
     if (raw.contains("triggerEnabled") && raw["triggerEnabled"].is_boolean()) settings["triggerEnabled"] = raw["triggerEnabled"];
     if (raw.contains("hardGuardEnabled") && raw["hardGuardEnabled"].is_boolean()) settings["hardGuardEnabled"] = raw["hardGuardEnabled"];
+    if (raw.contains("hardGuardMode") && raw["hardGuardMode"].is_string()) {
+      const std::string mode = raw["hardGuardMode"].get<std::string>();
+      if (mode == "warn" || mode == "cancel") settings["hardGuardMode"] = mode;
+    }
     if (raw.contains("promptChars") && raw["promptChars"].is_number()) {
       int value = raw["promptChars"].get<int>();
       settings["promptChars"] = std::max(0, std::min(200, value));
@@ -929,6 +933,28 @@ static json dispatch(const std::string& command, const json& input) {
     }
     return {{"signature", signature}, {"rules", selected}};
   }
+  if (command == "thresholds") {
+    const std::string prompt = input.value("prompt", "");
+    const std::string preset = input.value("preset", "");
+    const std::string signature = signatureOf(prompt, preset);
+    std::vector<int64_t> steps;
+    for (const auto& record : state["records"]) {
+      if (record.value("signature", "") != signature) continue;
+      if (record.contains("path") && record["path"].is_object()) steps.push_back(num(record["path"], "steps"));
+    }
+    if (steps.size() < 3) {
+      return {{"signature", signature}, {"samples", steps.size()}, {"warnSteps", 12}, {"hardSteps", 20}, {"median", 0}, {"adaptive", false}};
+    }
+    std::sort(steps.begin(), steps.end());
+    auto percentile = [&](double p) {
+      const size_t index = static_cast<size_t>(std::ceil(p * static_cast<double>(steps.size() - 1)));
+      return steps[std::min(index, steps.size() - 1)];
+    };
+    const int64_t median = percentile(0.5);
+    const int warnSteps = std::max<int64_t>(8, std::min<int64_t>(30, static_cast<int64_t>(std::ceil(percentile(0.75) * 1.2))));
+    const int hardSteps = std::max<int64_t>(warnSteps + 4, std::min<int64_t>(60, static_cast<int64_t>(std::ceil(percentile(0.9) * 1.5))));
+    return {{"signature", signature}, {"samples", steps.size()}, {"warnSteps", warnSteps}, {"hardSteps", hardSteps}, {"median", median}, {"adaptive", true}};
+  }
   if (command == "injection") return {{"injection", injection(state)}};
   if (command == "status") {
     int64_t tokens = 0;
@@ -1027,6 +1053,10 @@ static json dispatch(const std::string& command, const json& input) {
     if (input.contains("autoBackfill") && input["autoBackfill"].is_boolean()) state["settings"]["autoBackfill"] = input["autoBackfill"];
     if (input.contains("triggerEnabled") && input["triggerEnabled"].is_boolean()) state["settings"]["triggerEnabled"] = input["triggerEnabled"];
     if (input.contains("hardGuardEnabled") && input["hardGuardEnabled"].is_boolean()) state["settings"]["hardGuardEnabled"] = input["hardGuardEnabled"];
+    if (input.contains("hardGuardMode") && input["hardGuardMode"].is_string()) {
+      const std::string mode = input["hardGuardMode"].get<std::string>();
+      if (mode == "warn" || mode == "cancel") state["settings"]["hardGuardMode"] = mode;
+    }
     if (input.contains("promptChars") && input["promptChars"].is_number()) {
       int value = input["promptChars"].get<int>();
       state["settings"]["promptChars"] = std::max(0, std::min(200, value));
