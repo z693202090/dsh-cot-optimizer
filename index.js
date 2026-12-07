@@ -342,6 +342,8 @@ function observeTrigger(session, event) {
       lastToolKey: '',
       repeats: 0,
       lastTriggerStep: Number.NEGATIVE_INFINITY,
+      prompt: '',
+      preset: typeof session?.header?.agentPreset === 'string' ? session.header.agentPreset : '',
     })
     return
   }
@@ -361,6 +363,11 @@ function observeTrigger(session, event) {
     }
   } else if (event.type === 'tool/result') {
     if (data.message?.isError === true || data.error !== undefined) state.failures++
+  } else if (event.type === 'user/message') {
+    if (state.prompt === '' && data.source?.kind === 'user') {
+      const text = messageText(data.content).trim()
+      if (text !== '') state.prompt = text.slice(0, 2000)
+    }
   }
 }
 
@@ -373,11 +380,27 @@ function triggerReason(state, step) {
   return null
 }
 
-function triggerHint(reason) {
-  return [
+function triggerHint(reason, match) {
+  const rules = (match?.rules ?? []).filter(rule => typeof rule?.text === 'string').slice(0, 2)
+  const lines = [
     `[cot-optimizer 监控] 本回合${reason}，已超过建议的短路径预算。`,
-    '请先用 3–5 行写出结论与剩余步骤计划，再继续；避免重复相同的工具调用或无新信息的复读。',
-  ].join('\n')
+  ]
+  if (rules.length > 0) {
+    lines.push('相近规则：')
+    for (const rule of rules) lines.push(`- ${rule.title ?? rule.id}：${rule.text}`)
+  }
+  lines.push('请先用 3–5 行写出结论与剩余步骤计划，再继续；避免重复相同的工具调用或无新信息的复读。')
+  return lines.join('\n').slice(0, 1200)
+}
+
+async function matchRules(prompt, preset) {
+  if (typeof prompt !== 'string' || prompt === '') return { signature: '', rules: [] }
+  try {
+    return await core('match', { prompt, preset })
+  } catch (error) {
+    log('warn', 'trigger-match-failed', errorFields(error))
+    return { signature: '', rules: [] }
+  }
 }
 
 function liveSessionViews(recent) {
@@ -689,8 +712,10 @@ export function apply(ctx) {
     if (step - state.lastTriggerStep < TRIGGER_COOLDOWN_STEPS) return decision
     const reason = triggerReason(state, step)
     if (reason === null) return decision
+    const match = await matchRules(state.prompt, state.preset)
+    if (payload.signal?.aborted) return decision
     state.lastTriggerStep = step
-    const hint = triggerHint(reason)
+    const hint = triggerHint(reason, match)
     const record = {
       time: new Date().toISOString(),
       sessionId,
@@ -701,6 +726,8 @@ export function apply(ctx) {
       reasoning: state.reasoning,
       tokens: state.tokens,
       chars: hint.length,
+      signature: match.signature,
+      matchedRules: (match.rules ?? []).map(rule => rule.id),
     }
     recentTriggers = [record, ...recentTriggers].slice(0, 10)
     log('info', 'trigger-fired', record)

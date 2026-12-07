@@ -20,6 +20,7 @@ One process per call. Arguments: `<command> --state <state.json>`. Request JSON 
 | `ingest` | same as `fold` | `added`, `records` (merges and persists) |
 | `panel` | `range` (`all`/`7d`/`30d`) | totals, groups, rules, injection, effects, recent |
 | `stats` | optional `task` | `text`, `groups`, `totals` |
+| `match` | `prompt`, `preset` | task signature and up to 2 matching trusted rules |
 | `injection` | — | injection preview |
 | `rules` | `action`: list/create/update/delete | `rules` / `rule` |
 | `settings` | `autoBackfill`, `promptChars` | `settings` |
