@@ -59,7 +59,7 @@ try {
   check('panel groups by signature', panel.groups.length === 1 && panel.groups[0].signature === 'standard|测试任务 检查导出')
   check('token total includes cache read', panel.totals.tokens === 170, panel.totals)
   check('bucket computed', panel.groups[0].buckets[0].id === 'le5' && panel.groups[0].buckets[0].turns === 1)
-  check('settings default off', panel.settings?.autoBackfill === false && panel.settings?.triggerEnabled === false && panel.settings?.hardGuardEnabled === false)
+  check('settings default off', panel.settings?.autoBackfill === false && panel.settings?.triggerEnabled === false && panel.settings?.hardGuardEnabled === false && panel.settings?.hardGuardMode === 'warn')
   check('prompt truncated to 200', panel.groups[0].samples[0].prompt === '测试任务：检查导出')
 
   const manual = call('rules', { action: 'create', source: 'manual', title: '手工', text: '手工规则' }).rule
@@ -72,6 +72,8 @@ try {
   const matched = call('match', { prompt: '测试任务：检查导出', preset: 'standard' })
   check('match returns task signature', matched.signature === 'standard|测试任务 检查导出', matched.signature)
   check('match selects trusted rule only', matched.rules.length === 1 && matched.rules[0].text === '手工规则', matched.rules)
+  const thresholds = call('thresholds', { prompt: '测试任务：检查导出', preset: 'standard' })
+  check('thresholds return bounds', thresholds.signature === 'standard|测试任务 检查导出' && thresholds.warnSteps >= 8 && thresholds.hardSteps > thresholds.warnSteps, thresholds)
 
   call('rules', { action: 'update', id: model.id, trusted: true })
   const trusted = call('injection', {}).injection

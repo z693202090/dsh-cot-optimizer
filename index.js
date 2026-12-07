@@ -346,6 +346,7 @@ function observeTrigger(session, event) {
       repeats: 0,
       lastTriggerStep: Number.NEGATIVE_INFINITY,
       hardTripped: false,
+      thresholds: undefined,
       prompt: '',
       preset: typeof session?.header?.agentPreset === 'string' ? session.header.agentPreset : '',
     })
@@ -375,18 +376,18 @@ function observeTrigger(session, event) {
   }
 }
 
-function triggerReason(state, step) {
+function triggerReason(state, step, thresholds = { warnSteps: TRIGGER_MAX_STEPS }) {
   if (state === undefined) return null
-  if (state.steps >= TRIGGER_MAX_STEPS) return `步数 ${state.steps}（建议 ≤${TRIGGER_MAX_STEPS}）`
+  if (state.steps >= (thresholds.warnSteps ?? TRIGGER_MAX_STEPS)) return `步数 ${state.steps}（建议 ≤${thresholds.warnSteps ?? TRIGGER_MAX_STEPS}）`
   if (state.failures >= TRIGGER_MAX_FAILURES) return `工具失败 ${state.failures} 次`
   if (state.reasoning >= TRIGGER_MAX_REASONING) return `推理 ${state.reasoning} 字符`
   if (state.repeats >= TRIGGER_REPEAT_CALLS) return `重复工具调用 ${state.repeats} 次`
   return null
 }
 
-function hardGuardReason(state) {
+function hardGuardReason(state, thresholds = { hardSteps: HARD_MAX_STEPS }) {
   if (state === undefined) return null
-  if (state.steps >= HARD_MAX_STEPS) return `步数 ${state.steps}（硬上限 ${HARD_MAX_STEPS}）`
+  if (state.steps >= (thresholds.hardSteps ?? HARD_MAX_STEPS)) return `步数 ${state.steps}（硬上限 ${thresholds.hardSteps ?? HARD_MAX_STEPS}）`
   if (state.failures >= HARD_MAX_FAILURES) return `工具失败 ${state.failures} 次（硬上限 ${HARD_MAX_FAILURES}）`
   if (state.repeats >= HARD_MAX_REPEATS) return `重复工具调用 ${state.repeats} 次（硬上限 ${HARD_MAX_REPEATS}）`
   return null
@@ -414,16 +415,31 @@ async function matchRules(prompt, preset) {
   }
 }
 
-function hardGuardHint(reason, match) {
+async function loadThresholds(prompt, preset) {
+  const fallback = { signature: '', samples: 0, warnSteps: TRIGGER_MAX_STEPS, hardSteps: HARD_MAX_STEPS, adaptive: false }
+  if (typeof prompt !== 'string' || prompt === '') return fallback
+  try {
+    return { ...fallback, ...(await core('thresholds', { prompt, preset })) }
+  } catch (error) {
+    log('warn', 'trigger-thresholds-failed', errorFields(error))
+    return fallback
+  }
+}
+
+function hardGuardHint(reason, match, cancel = true) {
   const rules = (match?.rules ?? []).filter(rule => typeof rule?.text === 'string').slice(0, 2)
   const lines = [
-    `[cot-optimizer 硬保护] 本回合${reason}，已中止当前回合并重新排入规划请求。`,
+    cancel
+      ? `[cot-optimizer 硬保护] 本回合${reason}，已中止当前回合并重新排入规划请求。`
+      : `[cot-optimizer 硬保护·告警] 本回合${reason}，已超过硬上限；本次不中断，请立即收敛。`,
   ]
   if (rules.length > 0) {
     lines.push('相近规则：')
     for (const rule of rules) lines.push(`- ${rule.title ?? rule.id}：${rule.text}`)
   }
-  lines.push('请先用 3–5 行写出目标、结论与剩余计划，确认后再开始工具调用；不要重复相同的失败调用。')
+  lines.push(cancel
+    ? '请先用 3–5 行写出目标、结论与剩余计划，确认后再开始工具调用；不要重复相同的失败调用。'
+    : '请先用 3–5 行写出目标、结论与剩余计划，停止重复调用；下一轮仍超限将被中断。')
   return lines.join('\n').slice(0, 1200)
 }
 
@@ -604,6 +620,7 @@ async function mutate(body) {
       promptChars: body.promptChars === undefined ? undefined : Number(body.promptChars),
       triggerEnabled: typeof body.triggerEnabled === 'boolean' ? body.triggerEnabled : undefined,
       hardGuardEnabled: typeof body.hardGuardEnabled === 'boolean' ? body.hardGuardEnabled : undefined,
+      hardGuardMode: typeof body.hardGuardMode === 'string' ? body.hardGuardMode : undefined,
     })
     if (result.settings !== undefined) settingsCache = { ...settingsCache, ...result.settings }
     return panelFor(range)
@@ -734,12 +751,18 @@ export function apply(ctx) {
     const state = triggerStates.get(sessionId)
     if (state === undefined) return decision
     const step = typeof payload.step === 'number' ? payload.step : state.steps
-    const hardReason = hardGuardReason(state)
+    if ((settingsCache.triggerEnabled === true || settingsCache.hardGuardEnabled === true) && state.thresholds === undefined) {
+      state.thresholds = await loadThresholds(state.prompt, state.preset)
+      if (payload.signal?.aborted) return decision
+    }
+    const thresholds = state.thresholds ?? { warnSteps: TRIGGER_MAX_STEPS, hardSteps: HARD_MAX_STEPS }
+    const hardReason = hardGuardReason(state, thresholds)
     if (settingsCache.hardGuardEnabled === true && hardReason !== null && state.hardTripped !== true) {
       state.hardTripped = true
       const match = await matchRules(state.prompt, state.preset)
       if (payload.signal?.aborted) return decision
-      const hint = hardGuardHint(hardReason, match)
+      const cancel = settingsCache.hardGuardMode === 'cancel'
+      const hint = hardGuardHint(hardReason, match, cancel)
       const message = {
         id: randomUUID(),
         role: 'user',
@@ -750,7 +773,7 @@ export function apply(ctx) {
         time: new Date().toISOString(),
         sessionId,
         step,
-        kind: 'hard-guard',
+        kind: cancel ? 'hard-guard' : 'hard-guard-warn',
         reason: hardReason,
         steps: state.steps,
         failures: state.failures,
@@ -759,20 +782,26 @@ export function apply(ctx) {
         chars: hint.length,
         signature: match.signature,
         matchedRules: (match.rules ?? []).map(rule => rule.id),
+        adaptive: thresholds.adaptive === true,
+        warnSteps: thresholds.warnSteps,
+        hardSteps: thresholds.hardSteps,
       }
       recentTriggers = [record, ...recentTriggers].slice(0, 10)
-      log('warn', 'hard-guard-fired', record)
-      try {
-        payload.agent?.cancel?.({ kind: 'user' })
-        payload.agent?.followup?.(message)
-      } catch (error) {
-        log('error', 'hard-guard-failed', errorFields(error))
+      log(cancel ? 'warn' : 'info', cancel ? 'hard-guard-fired' : 'hard-guard-warn', record)
+      if (cancel) {
+        try {
+          payload.agent?.cancel?.({ kind: 'user' })
+          payload.agent?.followup?.(message)
+        } catch (error) {
+          log('error', 'hard-guard-failed', errorFields(error))
+        }
+        return decision
       }
-      return decision
+      return { ...decision, messages: [...(decision.messages ?? []), message] }
     }
     if (settingsCache.triggerEnabled !== true) return decision
     if (step - state.lastTriggerStep < TRIGGER_COOLDOWN_STEPS) return decision
-    const reason = triggerReason(state, step)
+    const reason = triggerReason(state, step, thresholds)
     if (reason === null) return decision
     const match = await matchRules(state.prompt, state.preset)
     if (payload.signal?.aborted) return decision
