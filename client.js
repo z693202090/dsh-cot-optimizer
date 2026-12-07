@@ -54,6 +54,7 @@ window.__ModuleLoader__.load({
       noSamples: '没有可展示的样例。',
       injectionEmpty: '没有启用的规则，暂不注入。',
       ruleEffect: '启用后 {afterTurns} 轮平均 {afterAvg} token；启用前 {beforeTurns} 轮平均 {beforeAvg}（{delta}）',
+      ruleTriggerEffect: '触发 {turns} 轮，触发轮均值 {avg} token（相对组均值 {delta}）',
       ruleEffectNoData: '启用后还没有足够轮次用于对比',
       effectGlobal: '全局口径',
       effectGroup: '同任务口径',
@@ -210,6 +211,7 @@ window.__ModuleLoader__.load({
       noSamples: 'No samples to show.',
       injectionEmpty: 'No enabled rules; nothing is injected.',
       ruleEffect: 'After enabling: {afterTurns} turns avg {afterAvg} tokens; before: {beforeTurns} turns avg {beforeAvg} ({delta})',
+      ruleTriggerEffect: 'Triggered {turns} turns; triggered avg {avg} tokens (vs group avg {delta})',
       ruleEffectNoData: 'Not enough turns after enabling to compare yet',
       effectGlobal: 'global scope',
       effectGroup: 'same-task scope',
@@ -493,6 +495,15 @@ window.__ModuleLoader__.load({
             beforeAvg: effect.beforeAvg === null ? '—' : number(effect.beforeAvg),
             delta,
           })}（${effect.scope === 'group' ? t('effectGroup') : t('effectGlobal')}）`
+      const triggerLine = effect?.triggeredTurns > 0 && effect.triggeredAvg !== null
+        ? format(t('ruleTriggerEffect'), {
+            turns: effect.triggeredTurns,
+            avg: number(effect.triggeredAvg),
+            delta: effect.triggeredDeltaPct === null || effect.triggeredDeltaPct === undefined
+              ? '—'
+              : `${effect.triggeredDeltaPct > 0 ? '+' : ''}${effect.triggeredDeltaPct}%`,
+          })
+        : null
       return h('li', { className: 'dsh-cot-rule', 'data-enabled': rule.enabled ? 'true' : 'false' },
         h('div', { className: 'dsh-cot-rule-main' },
           h('div', { className: 'dsh-cot-rule-top' },
@@ -505,6 +516,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'dsh-cot-rule-text' }, rule.text),
           h('p', { className: 'dsh-cot-rule-scope' }, format(t('scopeLabel'), { scope: rule.signature === '' ? t('globalScope') : rule.signature })),
           effectLine === null ? null : h('p', { className: 'dsh-cot-rule-effect' }, effectLine),
+          triggerLine === null ? null : h('p', { className: 'dsh-cot-rule-effect' }, triggerLine),
           confirming
             ? h('p', { className: 'dsh-cot-rule-text', role: 'alert' }, t('deleteConfirm'))
             : null,

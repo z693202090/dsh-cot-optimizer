@@ -74,6 +74,9 @@ try {
   check('match selects trusted rule only', matched.rules.length === 1 && matched.rules[0].text === '手工规则', matched.rules)
   const thresholds = call('thresholds', { prompt: '测试任务：检查导出', preset: 'standard' })
   check('thresholds return bounds', thresholds.signature === 'standard|测试任务 检查导出' && thresholds.warnSteps >= 8 && thresholds.hardSteps > thresholds.warnSteps, thresholds)
+  call('feedback', { ruleIds: [manual.id], tokens: 100, steps: 5 })
+  const withFeedback = call('panel', { range: 'all' })
+  check('feedback updates triggered effect', withFeedback.ruleEffects[manual.id]?.triggeredTurns === 1 && withFeedback.ruleEffects[manual.id]?.triggeredAvg === 100, withFeedback.ruleEffects[manual.id])
 
   call('rules', { action: 'update', id: model.id, trusted: true })
   const trusted = call('injection', {}).injection

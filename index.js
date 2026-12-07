@@ -347,6 +347,9 @@ function observeTrigger(session, event) {
       lastTriggerStep: Number.NEGATIVE_INFINITY,
       hardTripped: false,
       thresholds: undefined,
+      feedbackRuleIds: [],
+      feedbackKind: '',
+      feedbackSent: false,
       prompt: '',
       preset: typeof session?.header?.agentPreset === 'string' ? session.header.agentPreset : '',
     })
@@ -372,6 +375,17 @@ function observeTrigger(session, event) {
     if (state.prompt === '' && data.source?.kind === 'user') {
       const text = messageText(data.content).trim()
       if (text !== '') state.prompt = text.slice(0, 2000)
+    }
+  } else if (event.type === 'turn/end') {
+    if (!state.feedbackSent && state.feedbackRuleIds.length > 0) {
+      state.feedbackSent = true
+      fireAndForget('trigger-feedback', core('feedback', {
+        ruleIds: state.feedbackRuleIds,
+        tokens: state.tokens,
+        steps: state.steps,
+        kind: state.feedbackKind,
+        outcome: typeof data.reason === 'object' ? data.reason?.kind ?? '' : String(data.reason ?? ''),
+      }))
     }
   }
 }
@@ -763,6 +777,8 @@ export function apply(ctx) {
       if (payload.signal?.aborted) return decision
       const cancel = settingsCache.hardGuardMode === 'cancel'
       const hint = hardGuardHint(hardReason, match, cancel)
+      state.feedbackKind = cancel ? 'hard-cancel' : 'hard-warn'
+      state.feedbackRuleIds = [...new Set([...state.feedbackRuleIds, ...(match.rules ?? []).map(rule => rule.id)])]
       const message = {
         id: randomUUID(),
         role: 'user',
@@ -807,6 +823,8 @@ export function apply(ctx) {
     if (payload.signal?.aborted) return decision
     state.lastTriggerStep = step
     const hint = triggerHint(reason, match)
+    state.feedbackKind = 'trigger'
+    state.feedbackRuleIds = [...new Set([...state.feedbackRuleIds, ...(match.rules ?? []).map(rule => rule.id)])]
     const record = {
       time: new Date().toISOString(),
       sessionId,

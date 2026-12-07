@@ -134,6 +134,10 @@ try {
   }, async () => ({ kind: 'continue', messages: [] }))
   check('trigger injects one short hint', decision.messages?.length === 1 && decision.messages[0].content[0].text.includes('cot-optimizer 监控'), decision)
   check('trigger includes matched rule', decision.messages?.[0]?.content?.[0]?.text?.includes('手工规则正文'), decision.messages?.[0]?.content?.[0]?.text)
+  onSession(session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+  await new Promise(resolve => setTimeout(resolve, 500))
+  const feedbackPanel = await call(route, 'GET')
+  check('trigger feedback persisted', (feedbackPanel.json.ruleEffects?.['r-manual']?.triggeredTurns ?? 0) >= 1, feedbackPanel.json.ruleEffects?.['r-manual'])
 
   const hard = await call(route, 'POST', { action: 'updateSettings', hardGuardEnabled: true, hardGuardMode: 'cancel' })
   check('hard guard setting enabled', hard.json.settings?.hardGuardEnabled === true, hard.json.settings)
