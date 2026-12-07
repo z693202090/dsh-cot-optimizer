@@ -1,10 +1,15 @@
 {
   "name": "@local/dsh-cot-optimizer",
-  "version": "1.1.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
-  "description": "Record token usage along different CoT paths and turn it into reviewable execution rules.",
+  "description": "C++ host core for recording CoT token usage and turning it into reviewable execution rules.",
   "license": "MIT",
+  "scripts": {
+    "build:native": "powershell -ExecutionPolicy Bypass -File native/build.ps1",
+    "test:native": "node test/native.test.mjs",
+    "test:bridge": "node test/bridge.test.mjs"
+  },
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
@@ -33,7 +38,11 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "PRIVACY.md"
+    "PRIVACY.md",
+    "native/bin/cot-core.exe",
+    "native/src/core.cpp",
+    "native/build.ps1",
+    "native/third_party/nlohmann/json.hpp"
   ],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
