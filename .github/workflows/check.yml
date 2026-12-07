@@ -17,7 +17,13 @@ jobs:
           node --check index.js
           node --check client.js
           node -e "for (const f of ['package.json', 'locale/en.json', 'locale/zh.json']) JSON.parse(require('node:fs').readFileSync(f, 'utf8'))"
-      - name: Host tests
+      - name: Build C++ core
         run: |
-          node test/command.test.mjs
-          node test/panel.test.mjs
+          mkdir -p native/bin
+          g++ -std=c++17 -O2 -I native/third_party -o native/bin/cot-core native/src/core.cpp
+      - name: Host tests
+        env:
+          COT_CORE: ${{ github.workspace }}/native/bin/cot-core
+        run: |
+          node test/native.test.mjs
+          node test/bridge.test.mjs

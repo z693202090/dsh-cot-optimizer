@@ -1,8 +1,8 @@
 # 隐私与风险评估（Privacy & Risk Review）
 
-- 审查对象：`@local/dsh-cot-optimizer`（v1.1.0，含隐私控制更新）
+- 审查对象：`@local/dsh-cot-optimizer`（v2.0.1，C++ Host 重写）
 - 仓库状态：**公开仓库**（`main`、提交历史与本文档对所有人可见）
-- 审查范围：Host 插件（`index.js`）、客户端面板（`client.js`）、状态文件、面板 HTTP API、模型工具与 `/cot-rules` 命令
+- 审查范围：Host 适配层（`index.js`）、C++ 核心（`native/src/core.cpp`）、客户端面板（`client.js`）、状态文件、日志文件、面板 HTTP API、模型工具与 `/cot-rules` 命令
 - 结论摘要：**适合单用户本机使用**。默认不自动回填、提示保存长度可调、可按会话删除、模型/启发式规则默认未审阅且不注入。多用户共享 profile 或处理高敏感提示仍需额外隔离。
 
 ## 1. 数据清单
@@ -21,7 +21,7 @@
 
 **明确不保存**：推理全文、工具完整输出、对话全文、GitHub token 或其他凭据、附件内容。推理仅保存字符数。
 
-状态文件：`$DSH_HOME/cot-optimizer/state.json`，创建时 `0600`（Windows 上由文件系统 ACL 决定，不保证等价）；最多保留 8000 轮。
+状态文件：优先 `$DSH_HOME/cot-optimizer/state.json`；若沙箱只允许 sidecar 写工作区，会自动迁移到 `<workspace>/.cot-optimizer/state.json`。创建时 `0600`（Windows 上由文件系统 ACL 决定，不保证等价）；最多保留 8000 轮。日志位于 `<workspace>/.cot-optimizer/plugin.log`（JSON Lines，1 MB 轮换）。
 
 ## 2. 数据流
 
@@ -75,8 +75,8 @@
 
 ### R8 第三方插件信任边界（高）
 
-- 影响：安装插件即授予 Host 权限（读取会话、写文件、注册工具、注入提示）。本仓库代码未经独立安全审计，且代码/文档已公开。
-- 缓解：从官方仓库或可信来源安装；审阅 `index.js`、`client.js`；关注提交与 Release；不要安装来源不明的同名包或改包。
+- 影响：安装插件即授予 Host 权限（读取会话、写文件、注册工具、注入提示），并会运行本地 sidecar 可执行文件 `native/bin/cot-core.exe`。本仓库代码与二进制未经独立安全审计，且代码/文档已公开。
+- 缓解：从官方仓库或可信来源安装；审阅 `index.js`、`native/src/core.cpp`，优先用 `native/build.ps1` 自行构建二进制；关注提交与 Release；不要安装来源不明的同名包或改包。
 
 ### R9 规则效果为观察性结论（低，非隐私）
 
@@ -122,6 +122,6 @@
 
 ## 8. 验证与审查结论
 
-- 自动化测试：`test/panel.test.mjs` 33/33、`test/command.test.mjs` 10/10（覆盖未审阅不注入、审阅后注入、设置更新、按会话删除）。
+- 自动化测试：`test/native.test.mjs` 9/9、`test/bridge.test.mjs` 14/14（覆盖未审阅不注入、审阅后注入、设置更新、按会话删除、时间戳、核心状态与面板 API）。
 - 面板 API 未认证返回 401。
 - 审查结论：默认不自动回填、提示长度可调、未审阅规则不注入、记录可按会话删除，已显著降低 R1/R2/R4 的默认暴露。残余风险主要来自**用户主动开启回填、手动审阅规则、导出/截图分享**，以及第三方插件的 Host 权限本身。

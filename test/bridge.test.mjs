@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const tmpRoot = join(root, 'native', 'tmp')
+mkdirSync(tmpRoot, { recursive: true })
+const home = mkdtempSync(join(tmpRoot, 'bridge-'))
+process.env.DSH_HOME = home
+mkdirSync(join(home, 'cot-optimizer'), { recursive: true })
+
+const now = Date.now()
+const record = (turn, endedAt, tokens, steps) => ({
+  id: `session-p#${turn}`,
+  sessionId: 'session-p',
+  turn,
+  createdAt: endedAt - 900,
+  endedAt,
+  durationMs: 900,
+  preset: 'standard',
+  origin: 'main',
+  provider: 'deepseek-account',
+  model: 'deepseek-flash',
+  signature: 'standard|测试任务',
+  prompt: '测试任务',
+  tokens: { input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 },
+  path: { steps, toolCalls: 1, toolFailures: 0, retries: 0, reasoningChars: 100, answerChars: 100, tools: { read: 1 } },
+  outcome: 'completed',
+  source: 'backfill',
+})
+const base = now - 10000
+writeFileSync(join(home, 'cot-optimizer', 'state.json'), JSON.stringify({
+  version: 1,
+  records: [record(1, base + 100, 1000, 3), record(2, base + 200, 1200, 4), record(3, base + 1000, 500, 15), record(4, base + 1100, 600, 16)],
+  rules: [
+    { id: 'r-manual', title: '手工规则', text: '手工规则正文', source: 'manual', signature: 'standard|测试任务', override: true, trusted: true, enabled: true, enabledAt: base + 500, createdAt: 1, updatedAt: 2 },
+    { id: 'r-heuristic', title: '被覆盖', text: '被覆盖规则正文', source: 'heuristic', signature: 'standard|测试任务', override: false, trusted: true, enabled: true, enabledAt: 1, createdAt: 1, updatedAt: 2 },
+    { id: 'r-untrusted', title: '未审阅', text: '未审阅规则正文', source: 'model', signature: '', override: false, trusted: false, enabled: true, enabledAt: 1, createdAt: 1, updatedAt: 2 },
+  ],
+  settings: { autoBackfill: false, promptChars: 200 },
+  backfill: { status: 'done', scanned: 1, recorded: 4, failed: 0, startedAt: 1, finishedAt: 2 },
+}), 'utf8')
+
+const captured = { routes: [], tools: [], commands: [], sent: [] }
+const agent = { id: 'session-p', status: 'idle', session: { header: { origin: 'main', createdAt: 1 } }, followup(message) { captured.sent.push(message) } }
+const services = {
+  tools: { register(definition) { captured.tools.push(definition); return () => {} } },
+  systemPrompt: { context() { return () => {} } },
+  commands: { register(definition) { captured.commands.push(definition); return () => {} } },
+  agents: { list: () => [agent], get: id => (id === 'session-p' ? agent : undefined) },
+  webServer: { register(route) { captured.routes.push(route); return () => {} } },
+  connection: { admit() { return { peer: { id: 'p' } } } },
+  sessionPersistence: { list: async () => [], open: async () => ({ read: async () => ({ events: [] }), close: async () => {} }) },
+}
+const ctx = {
+  effect(callback) { callback(); return () => {} },
+  on() { return () => {} },
+  get(name) { return services[name] },
+  inject(deps, callback) { if (deps.every(dep => services[dep] !== undefined)) return callback(ctx); return undefined },
+  ...services,
+}
+
+function fakeResponse() {
+  return {
+    status: 0,
+    body: '',
+    writeHead(status) { this.status = status },
+    end(body) { this.body = body ?? '' },
+  }
+}
+
+async function call(route, method, body, query = '') {
+  const response = fakeResponse()
+  const payload = body === undefined ? '' : JSON.stringify(body)
+  const req = {
+    method,
+    url: `/cot-optimizer/api${query}`,
+    headers: { host: '127.0.0.1:1' },
+    async *[Symbol.asyncIterator]() { if (payload !== '') yield Buffer.from(payload) },
+  }
+  route.handler(req, response)
+  for (let index = 0; index < 400 && response.status === 0; index++) await new Promise(resolve => setTimeout(resolve, 5))
+  await new Promise(resolve => setTimeout(resolve, 20))
+  return { status: response.status, json: response.body === '' ? undefined : JSON.parse(response.body) }
+}
+
+let checks = 0
+function check(label, condition, detail) {
+  checks++
+  assert.ok(condition, `${label}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`)
+}
+
+try {
+  const { apply } = await import('../index.js')
+  apply(ctx, {})
+  const route = captured.routes[0]
+  check('panel route registered', route !== undefined && route.path === '/cot-optimizer/api')
+
+  const state = await call(route, 'GET')
+  check('GET succeeds', state.status === 200, state)
+  check('manual rule injected', state.json.injection?.text.includes('手工规则正文'), state.json.injection)
+  check('override suppresses same signature', state.json.injection?.suppressed === 1, state.json.injection)
+  check('untrusted rule excluded', state.json.injection?.untrusted === 1 && !state.json.injection.text.includes('未审阅规则正文'), state.json.injection)
+  check('groups computed by core', state.json.groups?.length === 1 && state.json.groups[0].turns === 4, state.json.groups)
+  check('core tokens include cache', state.json.totals?.tokens === 3300, state.json.totals)
+  check('recent timestamps are milliseconds', state.json.recent?.[0]?.endedAt > 1_000_000_000_000, state.json.recent?.[0]?.endedAt)
+  check('settings read from core', state.json.settings?.autoBackfill === false && state.json.settings?.promptChars === 200)
+
+  const created = await call(route, 'POST', { action: 'createRule', title: '桥接规则', text: '桥接规则正文' })
+  check('createRule persists through core', created.json.rules?.some(rule => rule.text === '桥接规则正文'), created.json.rules)
+
+  const updated = await call(route, 'POST', { action: 'updateSettings', promptChars: 0 })
+  check('settings update through core', updated.json.settings?.promptChars === 0, updated.json.settings)
+
+  const deleted = await call(route, 'POST', { action: 'deleteSession', sessionId: 'session-p' })
+  check('deleteSession through core', deleted.json.deletedSession?.removed === 4 && deleted.json.records === 0, deleted.json.deletedSession)
+
+  const tool = captured.tools.find(item => item.name === 'cot_optimizer')
+  const status = await tool.execute({ action: 'status' })
+  check('tool status works', status.text.includes('已记录') && status.commandRegistered === true, status)
+
+  const logPath = join(home, 'cot-optimizer', '.cot-optimizer', 'plugin.log')
+  check('structured log written', existsSync(logPath) && readFileSync(logPath, 'utf8').includes('"event":"plugin-apply"'), logPath)
+
+  console.log(`${checks}/${checks} bridge checks passed`)
+} finally {
+  rmSync(home, { recursive: true, force: true })
+}

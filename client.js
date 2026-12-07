@@ -85,7 +85,22 @@ window.__ModuleLoader__.load({
       summarizeFailed: '触发失败',
       helpTitle: '工具与命令',
       helpIntro: '模型也可以自己调用 cot_optimizer；以下动作与面板按钮等价。',
-      helpBody: 'cot_optimizer { action: "status" }\n 记录数、规则数、回填状态、命令入口\n\ncot_optimizer { action: "stats", task?: "关键词" }\n 任务组与路径 token 统计\n\ncot_optimizer { action: "rules", text, title?, signature?, override? }\n 模型写规则（默认关闭）\n\ncot_optimizer { action: "rules", ruleId, enabled }\n 启用/停用规则\n\ncot_optimizer { action: "refresh" }\n 重新生成启发式候选\n\ncot_optimizer { action: "backfill" }\n 后台回填已有会话\n\n/cot-rules [关键词]\n 让当前会话的模型总结规则',
+      helpBody: 'cot_optimizer { action: "status" }\n 记录数、规则数、回填状态、命令入口\n\ncot_optimizer { action: "stats", task?: "关键词" }\n 任务组与路径 token 统计\n\ncot_optimizer { action: "rules", text, title?, signature?, override? }\n 模型写规则（默认关闭、未审阅）\n\ncot_optimizer { action: "rules", ruleId, enabled }\n 启用/停用规则\n\ncot_optimizer { action: "refresh" }\n 重新生成启发式候选\n\ncot_optimizer { action: "backfill" }\n 后台回填已有会话\n\n/cot-rules [关键词]\n 让当前会话的模型总结规则',
+      settings: '回填与隐私',
+      autoBackfill: '装载时自动回填历史会话',
+      autoBackfillHint: '默认关闭；关闭时需手动点「回填历史」。',
+      promptChars: '保存任务提示长度',
+      promptCharsHint: '0 = 不保存原文（仅保存签名）；只影响之后写入的记录。',
+      untrustedBadge: '未审阅',
+      markTrusted: '标记已审阅',
+      untrustedInfo: '未审阅 {count} 条规则不会注入',
+      deleteSession: '删除会话',
+      confirmDeleteSession: '确认删除该会话记录？',
+      sessionDeleted: '已删除该会话的 {count} 轮记录',
+      settingsSaved: '设置已保存',
+      diagnostics: '诊断',
+      lastError: '最近错误',
+      logPath: '日志文件',
       suppressedInfo: '覆盖生效：注入 {enabled} 条，抑制 {suppressed} 条',
       overrideHint: '勾选后，同签名的其他已启用规则不会注入；留空签名则覆盖全部其他规则。',
       turns: '轮',
@@ -138,7 +153,7 @@ window.__ModuleLoader__.load({
       retry: '重试',
       unauthorized: '页面会话已失效，请刷新页面后重试。',
       emptyRules: '还没有规则。可以生成启发式候选，或让模型用 cot_optimizer 工具总结，也可以在这里手工写。',
-      footerNote: '统计保存指标，以及任务提示的前 200 字符（用于分组），不保存推理全文；打开插件时会自动扫描一次已有会话。启用规则会作为系统提示上下文注入下一次请求，启用前请确认内容。',
+      footerNote: '统计保存指标，以及任务提示前 N 字符（默认 200，用于分组），不保存推理全文；自动回填默认关闭，可在「回填与隐私」开启。启用规则会作为系统提示上下文注入下一次请求，启用前请确认内容。',
       totalLabel: '合计',
       failed: '失败',
     }
@@ -221,7 +236,22 @@ window.__ModuleLoader__.load({
       summarizeFailed: 'Trigger failed',
       helpTitle: 'Tools and commands',
       helpIntro: 'The model can call cot_optimizer itself; these actions match the panel controls.',
-      helpBody: 'cot_optimizer { action: "status" }\n record count, rules, backfill, command entry\n\ncot_optimizer { action: "stats", task?: "keyword" }\n task groups and path token statistics\n\ncot_optimizer { action: "rules", text, title?, signature?, override? }\n write a model rule (disabled)\n\ncot_optimizer { action: "rules", ruleId, enabled }\n enable or disable a rule\n\ncot_optimizer { action: "refresh" }\n regenerate heuristic candidates\n\ncot_optimizer { action: "backfill" }\n scan stored sessions in the background\n\n/cot-rules [keyword]\n ask the current session model to summarize rules',
+      helpBody: 'cot_optimizer { action: "status" }\n record count, rules, backfill, command entry\n\ncot_optimizer { action: "stats", task?: "keyword" }\n task groups and path token statistics\n\ncot_optimizer { action: "rules", text, title?, signature?, override? }\n write a model rule (disabled, unreviewed)\n\ncot_optimizer { action: "rules", ruleId, enabled }\n enable or disable a rule\n\ncot_optimizer { action: "refresh" }\n regenerate heuristic candidates\n\ncot_optimizer { action: "backfill" }\n scan stored sessions in the background\n\n/cot-rules [keyword]\n ask the current session model to summarize rules',
+      settings: 'Backfill and privacy',
+      autoBackfill: 'Backfill stored sessions on load',
+      autoBackfillHint: 'Off by default; use the Backfill button manually.',
+      promptChars: 'Stored prompt length',
+      promptCharsHint: '0 stores no prompt text (signature only); applies to future records.',
+      untrustedBadge: 'unreviewed',
+      markTrusted: 'Mark reviewed',
+      untrustedInfo: '{count} unreviewed rules are not injected',
+      deleteSession: 'Delete session',
+      confirmDeleteSession: 'Delete this session’s records?',
+      sessionDeleted: 'Deleted {count} turns of this session',
+      settingsSaved: 'Settings saved',
+      diagnostics: 'Diagnostics',
+      lastError: 'Last error',
+      logPath: 'Log file',
       turns: 'turns',
       avgTokens: 'avg tokens',
       avgInput: 'input',
@@ -272,7 +302,7 @@ window.__ModuleLoader__.load({
       retry: 'Retry',
       unauthorized: 'The page session expired. Reload the page and try again.',
       emptyRules: 'No rules yet. Generate heuristic candidates, ask the model to summarize with the cot_optimizer tool, or write one here.',
-      footerNote: 'Statistics store metrics plus the first 200 characters of each task prompt (used for grouping), never the full reasoning. Existing sessions are scanned once when the plugin loads. Enabled rules are injected into the next request as system-prompt context; review them before enabling.',
+      footerNote: 'Statistics store metrics plus the first N characters of each task prompt (default 200, used for grouping), never the full reasoning. Automatic backfill is off by default; enable it under Backfill and privacy. Enabled rules are injected into the next request as system-prompt context; review them before enabling.',
       totalLabel: 'Total',
       failed: 'failed',
     }
@@ -309,6 +339,10 @@ window.__ModuleLoader__.load({
 .dsh-cot-filters .dsh-cot-input{width:200px}
 .dsh-cot-filters .dsh-cot-select{max-width:160px}
 .dsh-cot-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.dsh-cot-settings{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.dsh-cot-settings .dsh-cot-select{max-width:120px}
+.dsh-cot-diagnostic{margin-top:14px;padding:10px 12px;border:1px solid var(--dsw-alias-state-warn-primary);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.dsh-cot-diagnostic p{margin:4px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 .dsh-cot-caption{caption-side:top;text-align:left;font-size:11px;color:var(--dsw-alias-label-tertiary);padding:8px 10px}
 .dsh-cot-table{width:100%;border-collapse:collapse;font-size:12px}
 .dsh-cot-table th,.dsh-cot-table td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--dsw-alias-border-l1);white-space:nowrap}
@@ -329,6 +363,7 @@ window.__ModuleLoader__.load({
 .dsh-cot-rule-title{font-weight:600;font-size:13px}
 .dsh-cot-badge{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1}
 .dsh-cot-badge-on{background:var(--dsw-alias-interactive-bg-hover-accent);color:var(--dsw-alias-brand-text)}
+.dsh-cot-badge-warn{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-state-warn-primary)}
 .dsh-cot-rule-text{margin:4px 0 0;font-size:13px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 .dsh-cot-rule-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .dsh-cot-form{margin-top:14px;padding:16px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:10px}
@@ -427,7 +462,7 @@ window.__ModuleLoader__.load({
 
     /* -------------------------------------------------------------- pieces */
 
-    function RuleRow({ t, rule, effect, busy, confirming, onToggle, onEdit, onDelete, onConfirm, onCancelConfirm }) {
+    function RuleRow({ t, rule, effect, busy, confirming, onToggle, onTrust, onEdit, onDelete, onConfirm, onCancelConfirm }) {
       const canEdit = rule.source !== 'heuristic'
       const label = `${sourceLabel(t, rule.source)} ${rule.title}`
       const delta = effect?.deltaPct === null || effect?.deltaPct === undefined
@@ -449,6 +484,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-cot-rule-top' },
             h('span', { className: 'dsh-cot-rule-title' }, rule.title),
             h('span', { className: `dsh-cot-badge ${rule.enabled ? 'dsh-cot-badge-on' : ''}` }, sourceLabel(t, rule.source)),
+            rule.trusted !== true ? h('span', { className: 'dsh-cot-badge dsh-cot-badge-warn' }, t('untrustedBadge')) : null,
             rule.override ? h('span', { className: 'dsh-cot-badge' }, t('overrideBadge')) : null,
             rule.enabled ? h('span', { className: 'dsh-cot-badge dsh-cot-badge-on' }, t('enabledBadge')) : null,
           ),
@@ -467,6 +503,15 @@ window.__ModuleLoader__.load({
             'aria-label': `${rule.enabled ? t('disable') : t('enable')}: ${label}`,
             onClick: onToggle,
           }, rule.enabled ? t('disable') : t('enable')),
+          rule.trusted !== true
+            ? h('button', {
+              className: 'dsh-cot-btn',
+              type: 'button',
+              disabled: busy,
+              'aria-label': `${t('markTrusted')}: ${label}`,
+              onClick: onTrust,
+            }, t('markTrusted'))
+            : null,
           canEdit
             ? h('button', { className: 'dsh-cot-btn', type: 'button', disabled: busy, 'aria-label': `${t('edit')}: ${label}`, onClick: onEdit }, t('edit'))
             : null,
@@ -498,6 +543,7 @@ window.__ModuleLoader__.load({
       const [limit, setLimit] = useState(20)
       const [confirmDelete, setConfirmDelete] = useState(null)
       const [confirmClear, setConfirmClear] = useState(false)
+      const [confirmSession, setConfirmSession] = useState(null)
       const activePanelId = usePanelInfo(info => info.activePanelId)
 
       const applyPayload = useCallback(payload => {
@@ -560,6 +606,7 @@ window.__ModuleLoader__.load({
       }, [t])
 
       const groups = data?.groups ?? []
+      const diagnostics = data?.diagnostics
       const rules = data?.rules ?? []
       const liveSessions = data?.liveSessions ?? []
       const enabledCount = rules.filter(rule => rule.enabled).length
@@ -621,7 +668,29 @@ window.__ModuleLoader__.load({
       })
 
       const toggleRule = rule => run(async () => {
-        applyPayload(await post({ action: 'updateRule', id: rule.id, enabled: !rule.enabled }))
+        const next = !rule.enabled
+        applyPayload(await post({
+          action: 'updateRule',
+          id: rule.id,
+          enabled: next,
+          ...(next ? { trusted: true } : {}),
+        }))
+      })
+
+      const markTrusted = rule => run(async () => {
+        applyPayload(await post({ action: 'updateRule', id: rule.id, trusted: true }))
+      })
+
+      const updateSettings = values => run(async () => {
+        applyPayload(await post({ action: 'updateSettings', ...values }))
+        setNotice({ kind: 'ok', text: t('settingsSaved') })
+      })
+
+      const deleteSession = sessionId => run(async () => {
+        const payload = await post({ action: 'deleteSession', sessionId })
+        applyPayload(payload)
+        setConfirmSession(null)
+        setNotice({ kind: 'ok', text: format(t('sessionDeleted'), { count: payload.deletedSession?.removed ?? 0 }) })
       })
 
       const deleteRule = rule => run(async () => {
@@ -742,6 +811,39 @@ window.__ModuleLoader__.load({
                   failed: data?.backfill?.failed ?? 0,
                   records: data?.totalRecords ?? 0,
                 })}${data?.backfill?.finishedAt ? ` · ${new Date(data.backfill.finishedAt).toLocaleString()}` : ''}`),
+
+            h('div', { className: 'dsh-cot-settings' },
+              h('span', { className: 'dsh-cot-label' }, t('settings')),
+              h('label', { className: 'dsh-cot-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: data?.settings?.autoBackfill === true,
+                  disabled: busy || !hasData,
+                  onChange: event => void updateSettings({ autoBackfill: event.target.checked }),
+                }),
+                h('span', null, t('autoBackfill')),
+              ),
+              h('span', { className: 'dsh-cot-hint' }, t('autoBackfillHint')),
+              h('label', { className: 'dsh-cot-label', htmlFor: 'dsh-cot-prompt-chars' }, t('promptChars')),
+              h('select', {
+                id: 'dsh-cot-prompt-chars',
+                className: 'dsh-cot-select',
+                value: String(data?.settings?.promptChars ?? 200),
+                disabled: busy || !hasData,
+                onChange: event => void updateSettings({ promptChars: Number(event.target.value) }),
+              },
+                [0, 40, 80, 120, 200].map(value => h('option', { key: value, value: String(value) }, String(value))),
+              ),
+              h('span', { className: 'dsh-cot-hint' }, t('promptCharsHint')),
+            ),
+
+            diagnostics?.lastError
+              ? h('div', { className: 'dsh-cot-diagnostic', role: 'status' },
+                h('strong', null, t('lastError')),
+                h('p', null, diagnostics.lastError.message ?? diagnostics.lastError.event ?? '—'),
+                diagnostics.logPath ? h('p', null, `${t('logPath')}: ${diagnostics.logPath}`) : null,
+              )
+              : null,
 
             h('div', { className: 'dsh-cot-cards' },
               h('div', { className: 'dsh-cot-card' }, h('p', { className: 'dsh-cot-card-label' }, t('records')), h('p', { className: 'dsh-cot-card-value' }, hasData ? number(data.records) : '—')),
@@ -904,6 +1006,7 @@ window.__ModuleLoader__.load({
                     h('th', { scope: 'col' }, t('avgSteps')),
                     h('th', { scope: 'col' }, t('avgTokens')),
                     h('th', { scope: 'col' }, t('result')),
+                    h('th', { scope: 'col' }, t('deleteSession')),
                   )),
                   h('tbody', null, visibleRecent.map(record => h('tr', { key: record.id },
                     h('td', null, new Date(record.endedAt).toLocaleString()),
@@ -913,6 +1016,17 @@ window.__ModuleLoader__.load({
                     h('td', null, String(record.steps)),
                     h('td', null, number(record.totalTokens)),
                     h('td', null, record.outcome),
+                    h('td', null, confirmSession === record.sessionId
+                      ? h('div', { className: 'dsh-cot-form-actions' },
+                        h('button', { className: 'dsh-cot-btn dsh-cot-btn-danger', type: 'button', disabled: busy, onClick: () => void deleteSession(record.sessionId) }, t('confirmDeleteSession')),
+                        h('button', { className: 'dsh-cot-btn', type: 'button', disabled: busy, onClick: () => setConfirmSession(null) }, t('cancel')),
+                      )
+                      : h('button', {
+                        className: 'dsh-cot-btn dsh-cot-btn-danger',
+                        type: 'button',
+                        disabled: busy,
+                        onClick: () => setConfirmSession(record.sessionId),
+                      }, t('deleteSession'))),
                   ))),
                 ),
               ),
@@ -951,6 +1065,11 @@ window.__ModuleLoader__.load({
                     suppressed: data.injection.suppressed ?? 0,
                   }))
                   : null,
+                data?.injection?.untrusted > 0
+                  ? h('p', { className: 'dsh-cot-hint', role: 'status' }, format(t('untrustedInfo'), {
+                    count: data.injection.untrusted ?? 0,
+                  }))
+                  : null,
                 data?.injection?.truncated === true
                   ? h('p', { className: 'dsh-cot-hint', role: 'status' }, t('injectionTruncated'))
                   : null,
@@ -967,6 +1086,7 @@ window.__ModuleLoader__.load({
                     busy,
                     confirming: confirmDelete === rule.id,
                     onToggle: () => void toggleRule(rule),
+                    onTrust: () => void markTrusted(rule),
                     onEdit: () => startEdit(rule),
                     onDelete: () => setConfirmDelete(rule.id),
                     onConfirm: () => void deleteRule(rule),

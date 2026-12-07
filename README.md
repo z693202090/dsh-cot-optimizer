@@ -2,10 +2,12 @@
 
 [![check](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v1.1.0)
+[![version](https://img.shields.io/badge/version-2.0.1-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.1)
 [![DSH plugin](https://img.shields.io/badge/DSH-plugin-6f42c1.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
 记录不同思维链路径执行类似任务时的 token 消耗，归纳成可复核、可开关的执行规则，并把启用的规则注入后续请求的系统提示。
+
+自 v2.0.0 起 Host 核心由 **C++17 sidecar** 实现；`index.js` 只保留 DSH 接线与 core 调用，浏览器面板 `client.js` 保持不变。
 
 ## 安装
 
@@ -16,6 +18,48 @@
 
 安装后左侧栏出现「思维链优化」。**装载时默认不回填历史会话**；可在面板「回填与隐私」开启自动回填，或手动点「回填历史」。需要当前组合提供 `webServer`、`connection`、`commands`、`sessionPersistence`（缺失时对应功能不可用，工具仍可用）。
 
+## C++ Host 核心（v2.0.0+）
+
+```text
+DSH session/event ─┐
+DSH Persistence ───┼─► index.js（DSH 适配层）─► native/bin/cot-core.exe（C++17）
+DSH HTTP/tool/cmd ─┘                                  │
+                                                      └─► state.json / plugin.log
+浏览器面板 client.js ◄── /cot-optimizer/api ◄── index.js 转发的 core JSON
+```
+
+C++ 负责：
+
+- 会话事件折叠、状态读写（原子替换）
+- 任务签名、步数分桶、分组聚合
+- 启发式规则、规则 CRUD、覆盖与审阅门控
+- 注入文本、规则效果、最近轮次、导出、面板数据聚合
+
+JS 只负责 DSH 服务接线、读取会话日志（zstd 解码由 DSH 提供）、HTTP 鉴权与面板 API。
+
+### 构建与测试
+
+Windows 已提交预编译 `native/bin/cot-core.exe`，安装即用。其他平台用 `g++` 重建：
+
+```bash
+g++ -std=c++17 -O2 -I native/third_party -o native/bin/cot-core native/src/core.cpp
+```
+
+Windows 本地构建：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native/build.ps1 -Cxx "C:\path\to\g++.exe"
+```
+
+测试：
+
+```bash
+COT_CORE=native/bin/cot-core node test/native.test.mjs
+COT_CORE=native/bin/cot-core node test/bridge.test.mjs
+```
+
+Linux/macOS 需按主机平台设置 `COT_CORE` 指向编译出的二进制；Windows 默认为 `native/bin/cot-core.exe`，也可用环境变量 `COT_CORE` 覆盖。
+
 ## 适用范围
 
 插件面向**中文用户**：Host 生成的启发式规则、`/cot-rules` 提示词与注入到系统提示的规则文本均为中文；英文界面只覆盖基础标签（DSH 客户端要求 zh/en 基线字典）。手工/模型规则的语言由写入者决定。因此不做服务端规则文本的多语言化。
@@ -25,11 +69,11 @@
 > 本插件为AI生成，尚未完成人工审阅，存在大量安全风险与非预期行为，请谨慎下载，同时欢迎大家提交意见
 
 - **自动回填默认关闭**；只有你在面板「回填与隐私」开启，或手动点「回填历史」时，才会读取本 profile 下的历史会话日志。只保存指标、模型/会话标识与任务提示（默认前 200 字符，可调至 0 = 不保存原文），不保存推理全文。
-- 提示片段可能包含代码或业务信息，以明文保存在 `$DSH_HOME/cot-optimizer/state.json`；面板「最近轮次/样例」、导出 JSON 与模型工具都可能展示这些片段。可在面板按会话删除记录，或清空全部记录。
+- 提示片段可能包含代码或业务信息，以明文保存在 `$DSH_HOME/cot-optimizer/state.json`（沙箱受限时回退到 `<workspace>/.cot-optimizer/state.json`）；面板「最近轮次/样例」、导出 JSON 与模型工具都可能展示这些片段。可在面板按会话删除记录，或清空全部记录。
 - 启用的规则会注入**所有会话**的系统提示；手工/模型规则本质是可执行的自然语言指令，可能改变模型行为或引入提示注入。**模型与启发式规则默认「未审阅」，未审阅规则不会注入**；在面板标记审阅或启用后才生效。启用前请用「注入预览」确认最终文本。
 - `/cot-rules` 与面板「让模型总结」会把统计摘要（任务签名等）发给你配置的模型服务商；是否发送受该服务商隐私政策约束。
 - token 统计为近似值（每步最终 usage，失败重试可能未累加），**不能作为计费依据**；规则效果是观察性对比，不是因果保证。
-- 本插件是第三方代码，安装即获得 Host 权限（读取会话、写文件、注入提示）；请审阅源码并仅从可信来源安装。
+- 本插件是第三方代码，安装即获得 Host 权限（读取会话、写文件、注入提示），并运行本地 sidecar 二进制 `native/bin/cot-core.exe`；请审阅 `index.js` 与 `native/src/core.cpp`，并仅从可信来源安装。
 
 完整的隐私与风险评估见 [PRIVACY.md](PRIVACY.md)。
 
@@ -56,7 +100,7 @@
 - **实时**：监听 `session/event`，在 `turn/end` 落库。
 - **回填**：默认**不自动**执行；在面板开启「装载时自动回填」或点「回填历史」后，用 `sessionPersistence.list()` 读取本机已有会话日志，按会话去重（同一 `session#turn` 只保留一条）。
 
-状态文件：`$DSH_HOME/cot-optimizer/state.json`（0600，最多保留 8000 轮）。面板提供 **按会话删除**、**清空记录**（同时移除启发式规则，保留手工/模型规则）。
+状态文件：优先 `$DSH_HOME/cot-optimizer/state.json`；若 DSH 沙箱只允许 sidecar 写工作区，插件会自动迁移到 `<workspace>/.cot-optimizer/state.json` 并继续运行。创建时 `0600`（Windows 上由文件系统 ACL 决定，不保证等价）；最多保留 8000 轮。面板提供 **按会话删除**、**清空记录**（同时移除启发式规则，保留手工/模型规则）。
 
 ## 分组与路径
 
@@ -130,6 +174,15 @@ cot_optimizer { action: "rules", ruleId: "r-...", text: "..." }    # 更新
 
 模型想“总结元规则”时：先 `stats` 看分组与路径差异，再用 `rules` 写入若干条（默认关闭、未审阅），最后由用户在面板里标记审阅并启用。模型不能通过工具把规则标记为已审阅。
 
+## 日志与错误处理
+
+- 日志文件：`<workspace>/.cot-optimizer/plugin.log`（JSON Lines；超过 1 MB 轮换为 `.1`）。
+- 记录事件：插件加载、状态路径回退/迁移、core 调用耗时与失败、回填开始/结束/失败会话、面板请求失败、工具执行失败、命令失败。
+- 日志只记录命令名、耗时、状态路径、错误码/堆栈与参数摘要，不记录提示原文或规则正文。
+- 错误统一包装为 `CoreError`（spawn/超时/非零退出/错误 JSON/写状态失败）；状态写入失败会自动回退并重试一次。
+- 实时 ingest、回填、注入刷新、启动状态等后台 Promise 均有错误边界，不会因未处理 rejection 触发 Host fatal load failure。
+- 面板顶部在存在最近错误时显示「最近错误」与日志路径；`cot_optimizer status` 返回 `diagnostics`（`logPath`、`lastError`、`recentErrors`、`coreBlockedUntil`）。
+
 ## 限制
 
 - 每步只使用 `assistant/message.usage`（最终尝试的 usage）；同一步内失败重试的 token 只记录次数，不计入 token 合计。
@@ -142,6 +195,10 @@ cot_optimizer { action: "rules", ruleId: "r-...", text: "..." }    # 更新
 - 「让模型总结」需要至少一个**正在运行的主会话**；子代理会话不会出现在目标列表里。
 - 时间范围只过滤统计展示，不会过滤规则效果或导出数据。
 - 「任务提示保存长度」与「自动回填」只影响之后写入的记录；已有记录需按会话删除或清空后重建。
+- 每次 core 调用都会启动 sidecar 进程并读写状态文件；记录量大时延迟高于纯 JS 实现。
+- 预编译二进制为 Windows x86_64；Linux/macOS 需在本地用 `g++` 重建并设置 `COT_CORE`。
+- C++ 不实现 zstd 会话日志解码；日志读取仍由 DSH `sessionPersistence` 完成，core 接收已解码事件。
+- 状态写入失败时的回退路径与日志见「日志与错误处理」；安装插件即信任 sidecar 二进制。
 
 ## License
 

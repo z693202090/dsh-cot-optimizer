@@ -9,3 +9,7 @@ dist/
 .env.*
 .idea/
 .vscode/
+native/tmp/
+native/bin/*.pdb
+native/bin/*.ilk
+.cot-optimizer/
