@@ -721,7 +721,9 @@ export function apply(ctx) {
   ctx.effect(() => ctx.systemPrompt.context({
     name: 'cot-optimizer',
     order: 4500,
-    text: () => cachedInjection,
+    // L1 triggered mode suppresses the always-on rule injection; hints are
+    // appended per step by the agent/pre-step monitor instead.
+    text: () => settingsCache.triggerEnabled === true ? '' : cachedInjection,
   }), 'cot-optimizer: prompt context')
 
   ctx.effect(() => ctx.tools.register({

@@ -46,7 +46,7 @@ const captured = { routes: [], tools: [], commands: [], sent: [], handlers: {} }
 const agent = { id: 'session-p', status: 'idle', session: { header: { origin: 'main', createdAt: 1 } }, followup(message) { captured.sent.push(message) } }
 const services = {
   tools: { register(definition) { captured.tools.push(definition); return () => {} } },
-  systemPrompt: { context() { return () => {} } },
+  systemPrompt: { context(definition) { captured.context = definition; return () => {} } },
   commands: { register(definition) { captured.commands.push(definition); return () => {} } },
   agents: { list: () => [agent], get: id => (id === 'session-p' ? agent : undefined) },
   webServer: { register(route) { captured.routes.push(route); return () => {} } },
@@ -94,6 +94,7 @@ function check(label, condition, detail) {
 try {
   const { apply } = await import('../index.js')
   apply(ctx, {})
+  await new Promise(resolve => setTimeout(resolve, 400))
   const route = captured.routes[0]
   check('panel route registered', route !== undefined && route.path === '/cot-optimizer/api')
 
@@ -115,6 +116,7 @@ try {
 
   const triggered = await call(route, 'POST', { action: 'updateSettings', triggerEnabled: true })
   check('trigger setting enabled', triggered.json.settings?.triggerEnabled === true, triggered.json.settings)
+  check('trigger mode suppresses always-on injection', captured.context?.text() === '', captured.context?.text())
   const onSession = captured.handlers['session/event']?.[0]
   const onPreStep = captured.handlers['agent/pre-step']?.[0]
   check('trigger handlers registered', onSession !== undefined && onPreStep !== undefined)
