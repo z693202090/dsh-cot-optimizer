@@ -221,7 +221,7 @@ let cachedInjection = ''
 let commandRegistered = false
 let backfillRunning = false
 let workspaceCwd = ''
-let settingsCache = { triggerEnabled: false }
+let settingsCache = { triggerEnabled: false, hardGuardEnabled: false }
 let recentTriggers = []
 const triggerStates = new Map()
 const TRIGGER_MAX_STEPS = 12
@@ -229,6 +229,9 @@ const TRIGGER_MAX_FAILURES = 2
 const TRIGGER_MAX_REASONING = 40_000
 const TRIGGER_REPEAT_CALLS = 3
 const TRIGGER_COOLDOWN_STEPS = 6
+const HARD_MAX_STEPS = 20
+const HARD_MAX_FAILURES = 4
+const HARD_MAX_REPEATS = 5
 
 function invokeAt(command, payload, targetState) {
   if (Date.now() < spawnBlockedUntil) {
@@ -342,6 +345,7 @@ function observeTrigger(session, event) {
       lastToolKey: '',
       repeats: 0,
       lastTriggerStep: Number.NEGATIVE_INFINITY,
+      hardTripped: false,
       prompt: '',
       preset: typeof session?.header?.agentPreset === 'string' ? session.header.agentPreset : '',
     })
@@ -380,8 +384,15 @@ function triggerReason(state, step) {
   return null
 }
 
-function triggerHint(reason, match) {
-  const rules = (match?.rules ?? []).filter(rule => typeof rule?.text === 'string').slice(0, 2)
+function hardGuardReason(state) {
+  if (state === undefined) return null
+  if (state.steps >= HARD_MAX_STEPS) return `步数 ${state.steps}（硬上限 ${HARD_MAX_STEPS}）`
+  if (state.failures >= HARD_MAX_FAILURES) return `工具失败 ${state.failures} 次（硬上限 ${HARD_MAX_FAILURES}）`
+  if (state.repeats >= HARD_MAX_REPEATS) return `重复工具调用 ${state.repeats} 次（硬上限 ${HARD_MAX_REPEATS}）`
+  return null
+}
+
+function triggerHint(reason, match) {  const rules = (match?.rules ?? []).filter(rule => typeof rule?.text === 'string').slice(0, 2)
   const lines = [
     `[cot-optimizer 监控] 本回合${reason}，已超过建议的短路径预算。`,
   ]
@@ -401,6 +412,19 @@ async function matchRules(prompt, preset) {
     log('warn', 'trigger-match-failed', errorFields(error))
     return { signature: '', rules: [] }
   }
+}
+
+function hardGuardHint(reason, match) {
+  const rules = (match?.rules ?? []).filter(rule => typeof rule?.text === 'string').slice(0, 2)
+  const lines = [
+    `[cot-optimizer 硬保护] 本回合${reason}，已中止当前回合并重新排入规划请求。`,
+  ]
+  if (rules.length > 0) {
+    lines.push('相近规则：')
+    for (const rule of rules) lines.push(`- ${rule.title ?? rule.id}：${rule.text}`)
+  }
+  lines.push('请先用 3–5 行写出目标、结论与剩余计划，确认后再开始工具调用；不要重复相同的失败调用。')
+  return lines.join('\n').slice(0, 1200)
 }
 
 function liveSessionViews(recent) {
@@ -579,6 +603,7 @@ async function mutate(body) {
       autoBackfill: typeof body.autoBackfill === 'boolean' ? body.autoBackfill : undefined,
       promptChars: body.promptChars === undefined ? undefined : Number(body.promptChars),
       triggerEnabled: typeof body.triggerEnabled === 'boolean' ? body.triggerEnabled : undefined,
+      hardGuardEnabled: typeof body.hardGuardEnabled === 'boolean' ? body.hardGuardEnabled : undefined,
     })
     if (result.settings !== undefined) settingsCache = { ...settingsCache, ...result.settings }
     return panelFor(range)
@@ -709,6 +734,43 @@ export function apply(ctx) {
     const state = triggerStates.get(sessionId)
     if (state === undefined) return decision
     const step = typeof payload.step === 'number' ? payload.step : state.steps
+    const hardReason = hardGuardReason(state)
+    if (settingsCache.hardGuardEnabled === true && hardReason !== null && state.hardTripped !== true) {
+      state.hardTripped = true
+      const match = await matchRules(state.prompt, state.preset)
+      if (payload.signal?.aborted) return decision
+      const hint = hardGuardHint(hardReason, match)
+      const message = {
+        id: randomUUID(),
+        role: 'user',
+        content: [{ type: 'text', text: hint }],
+        source: { kind: 'user' },
+      }
+      const record = {
+        time: new Date().toISOString(),
+        sessionId,
+        step,
+        kind: 'hard-guard',
+        reason: hardReason,
+        steps: state.steps,
+        failures: state.failures,
+        reasoning: state.reasoning,
+        tokens: state.tokens,
+        chars: hint.length,
+        signature: match.signature,
+        matchedRules: (match.rules ?? []).map(rule => rule.id),
+      }
+      recentTriggers = [record, ...recentTriggers].slice(0, 10)
+      log('warn', 'hard-guard-fired', record)
+      try {
+        payload.agent?.cancel?.({ kind: 'user' })
+        payload.agent?.followup?.(message)
+      } catch (error) {
+        log('error', 'hard-guard-failed', errorFields(error))
+      }
+      return decision
+    }
+    if (settingsCache.triggerEnabled !== true) return decision
     if (step - state.lastTriggerStep < TRIGGER_COOLDOWN_STEPS) return decision
     const reason = triggerReason(state, step)
     if (reason === null) return decision
