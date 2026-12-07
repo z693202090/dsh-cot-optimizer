@@ -176,6 +176,27 @@ try {
   check('hard warn does not cancel', cancelled === false && replan === null)
   check('hard warn appends warning', warnDecision.messages?.[0]?.content?.[0]?.text?.includes('硬保护·告警') === true, warnDecision)
 
+  const experiment = await call(route, 'POST', { action: 'updateSettings', hardGuardEnabled: false, experimentEnabled: true })
+  check('experiment setting enabled', experiment.json.settings?.experimentEnabled === true, experiment.json.settings)
+  const originalRandom = Math.random
+  Math.random = () => 0.9
+  check('random override works', Math.random() === 0.9)
+  onSession(session, { type: 'turn/start', data: { turn: 5 } })
+  onSession(session, { type: 'user/message', data: { turn: 5, source: { kind: 'user' }, content: [{ type: 'text', text: '测试任务' }] } })
+  for (let step = 0; step < 70; step++) onSession(session, { type: 'step/start', data: { turn: 5 } })
+  const controlDecision = await onPreStep({
+    agent: hardAgent,
+    messages: [],
+    step: 71,
+    signal: { aborted: false },
+  }, async () => ({ kind: 'continue', messages: [] }))
+  Math.random = originalRandom
+  check('experiment control adds no hint', controlDecision.messages?.length === 0, controlDecision)
+  onSession(session, { type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } })
+  await new Promise(resolve => setTimeout(resolve, 500))
+  const abPanel = await call(route, 'GET')
+  check('experiment control feedback persisted', (abPanel.json.ruleEffects?.['r-manual']?.controlTurns ?? 0) >= 1, abPanel.json.ruleEffects?.['r-manual'])
+
   const deleted = await call(route, 'POST', { action: 'deleteSession', sessionId: 'session-p' })
   check('deleteSession through core', deleted.json.deletedSession?.removed === 4 && deleted.json.records === 0, deleted.json.deletedSession)
 

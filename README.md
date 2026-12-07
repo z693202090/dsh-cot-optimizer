@@ -2,7 +2,7 @@
 
 [![check](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-2.0.7-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.7)
+[![version](https://img.shields.io/badge/version-2.0.8-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.8)
 [![DSH plugin](https://img.shields.io/badge/DSH-plugin-6f42c1.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
 记录不同思维链路径执行类似任务时的 token 消耗，归纳成可复核、可开关的执行规则，并把启用的规则注入后续请求的系统提示。
@@ -120,7 +120,7 @@ Linux/macOS 需按主机平台设置 `COT_CORE` 指向编译出的二进制；Wi
 | 回填与隐私 | 自动回填开关（默认关）、任务提示保存长度（0–200，默认 200）、**触发式优化 L1/L2 开关**、**硬保护 L3 开关与模式（均默认关；触发模式开启后暂停常驻注入）**；只影响之后的记录 |
 | 模型总结 | 目标会话下拉（自动=最近活跃）+「让模型总结」按钮，直接触发 `/cot-rules`；无运行会话时禁用 |
 | 注入预览 | 展开可见最终注入文本与字符数；覆盖/未审阅规则会显示抑制与未注入条数；超过 6000 字符会标注截断 |
-| 规则效果 | 已启用规则显示启用前后平均 token 与差值；有触发记录时额外显示触发轮数、触发轮均值与相对组均值 |
+| 规则效果 | 已启用规则显示启用前后平均 token 与差值；有触发记录时额外显示触发轮数、触发轮均值与相对组均值；开启 A/B 后显示处理/对照均值 |
 | 工具与命令 | 页脚可展开查看 `cot_optimizer` 动作与 `/cot-rules` 说明 |
 | 数据 | 导出 JSON；清空记录（二次确认，移除启发式规则） |
 
@@ -214,7 +214,9 @@ cot_optimizer { action: "rules", ruleId: "r-...", text: "..." }    # 更新
   - 触发轮数
   - 触发轮平均 token
   - 相对同签名组均值的差值
-- 这是**观察性归因**：触发不是随机分配，触发轮通常本来就更长/更难，所以“触发轮更贵”不代表规则无效；要判断因果仍需 A/B 或 holdout。
+- 这是**观察性归因**：未开启 A/B 时触发不是随机分配，触发轮通常本来就更长/更难，所以“触发轮更贵”不代表规则无效。
+- **A/B 评估（L1/L2，默认关闭）**：开启后，命中触发的回合按 50/50 随机分为处理组（照常追加提示）与对照组（只记录、不追加提示）；L3 不参与。面板「规则效果」在两组都有样本时显示处理/对照均值与差值。
+- A/B 仍是小样本实验：需要足够多的触发轮才能判断；同一任务分布变化时结论可能失效。
 - 反馈只保存规则 id、token、步数与结果，不保存提示原文。
 
 ## 日志与错误处理

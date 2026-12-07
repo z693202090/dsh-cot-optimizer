@@ -249,16 +249,17 @@ static json emptyState() {
       {"records", json::array()},
       {"rules", json::array()},
       {"ruleStats", json::object()},
-      {"settings", {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}}},
+      {"settings", {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}, {"experimentEnabled", false}}},
       {"backfill", {{"status", "idle"}, {"scanned", 0}, {"recorded", 0}, {"failed", 0}, {"startedAt", nullptr}, {"finishedAt", nullptr}}},
   };
 }
 
 static json normalizeSettings(const json& raw) {
-  json settings = {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}};
+  json settings = {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}, {"experimentEnabled", false}};
   if (raw.is_object()) {
     if (raw.contains("autoBackfill") && raw["autoBackfill"].is_boolean()) settings["autoBackfill"] = raw["autoBackfill"];
     if (raw.contains("triggerEnabled") && raw["triggerEnabled"].is_boolean()) settings["triggerEnabled"] = raw["triggerEnabled"];
+    if (raw.contains("experimentEnabled") && raw["experimentEnabled"].is_boolean()) settings["experimentEnabled"] = raw["experimentEnabled"];
     if (raw.contains("hardGuardEnabled") && raw["hardGuardEnabled"].is_boolean()) settings["hardGuardEnabled"] = raw["hardGuardEnabled"];
     if (raw.contains("hardGuardMode") && raw["hardGuardMode"].is_string()) {
       const std::string mode = raw["hardGuardMode"].get<std::string>();
@@ -779,6 +780,16 @@ static json ruleEffects(const json& state, const json& records) {
         if (overallAvg > 0) triggeredDelta = static_cast<int64_t>(std::llround((static_cast<double>(triggeredAvg.get<int64_t>()) / overallAvg - 1) * 100));
       }
     }
+    const int64_t treatmentTurns = stats.value("treatmentTurns", int64_t(0));
+    const int64_t controlTurns = stats.value("controlTurns", int64_t(0));
+    json treatmentAvg = nullptr;
+    json controlAvg = nullptr;
+    json abDelta = nullptr;
+    if (treatmentTurns > 0) treatmentAvg = static_cast<int64_t>(std::llround(static_cast<double>(stats.value("treatmentTokens", int64_t(0))) / treatmentTurns));
+    if (controlTurns > 0) controlAvg = static_cast<int64_t>(std::llround(static_cast<double>(stats.value("controlTokens", int64_t(0))) / controlTurns));
+    if (!treatmentAvg.is_null() && !controlAvg.is_null() && controlAvg.get<int64_t>() > 0) {
+      abDelta = static_cast<int64_t>(std::llround((static_cast<double>(treatmentAvg.get<int64_t>()) / controlAvg.get<int64_t>() - 1) * 100));
+    }
     effects[id] = {
         {"scope", signature.empty() ? "global" : "group"},
         {"enabledAt", enabledAt},
@@ -790,6 +801,11 @@ static json ruleEffects(const json& state, const json& records) {
         {"triggeredTurns", triggeredTurns},
         {"triggeredAvg", triggeredAvg},
         {"triggeredDeltaPct", triggeredDelta},
+        {"treatmentTurns", treatmentTurns},
+        {"treatmentAvg", treatmentAvg},
+        {"controlTurns", controlTurns},
+        {"controlAvg", controlAvg},
+        {"abDeltaPct", abDelta},
     };
   }
   return effects;
@@ -1074,6 +1090,7 @@ static json dispatch(const std::string& command, const json& input) {
   if (command == "feedback") {
     int64_t tokens = num(input, "tokens");
     int64_t steps = num(input, "steps");
+    const std::string arm = input.value("arm", "");
     if (input.contains("ruleIds") && input["ruleIds"].is_array()) {
       for (const auto& item : input["ruleIds"]) {
         if (!item.is_string()) continue;
@@ -1085,6 +1102,12 @@ static json dispatch(const std::string& command, const json& input) {
         stats["tokens"] = stats.value("tokens", int64_t(0)) + tokens;
         stats["steps"] = stats.value("steps", int64_t(0)) + steps;
         stats["lastTriggeredAt"] = nowMs();
+        if (arm == "treatment" || arm == "control") {
+          const std::string turnsKey = arm + "Turns";
+          const std::string tokensKey = arm + "Tokens";
+          stats[turnsKey] = stats.value(turnsKey, int64_t(0)) + 1;
+          stats[tokensKey] = stats.value(tokensKey, int64_t(0)) + tokens;
+        }
       }
     }
     save();
@@ -1093,6 +1116,7 @@ static json dispatch(const std::string& command, const json& input) {
   if (command == "settings") {
     if (input.contains("autoBackfill") && input["autoBackfill"].is_boolean()) state["settings"]["autoBackfill"] = input["autoBackfill"];
     if (input.contains("triggerEnabled") && input["triggerEnabled"].is_boolean()) state["settings"]["triggerEnabled"] = input["triggerEnabled"];
+    if (input.contains("experimentEnabled") && input["experimentEnabled"].is_boolean()) state["settings"]["experimentEnabled"] = input["experimentEnabled"];
     if (input.contains("hardGuardEnabled") && input["hardGuardEnabled"].is_boolean()) state["settings"]["hardGuardEnabled"] = input["hardGuardEnabled"];
     if (input.contains("hardGuardMode") && input["hardGuardMode"].is_string()) {
       const std::string mode = input["hardGuardMode"].get<std::string>();

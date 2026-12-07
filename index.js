@@ -221,7 +221,8 @@ let cachedInjection = ''
 let commandRegistered = false
 let backfillRunning = false
 let workspaceCwd = ''
-let settingsCache = { triggerEnabled: false, hardGuardEnabled: false }
+let settingsCache = { triggerEnabled: false, hardGuardEnabled: false, hardGuardMode: 'warn', experimentEnabled: false }
+let settingsTouched = false
 let recentTriggers = []
 const triggerStates = new Map()
 const TRIGGER_MAX_STEPS = 12
@@ -312,7 +313,7 @@ async function refreshInjection() {
 async function refreshSettings() {
   try {
     const status = await core('status', {})
-    if (status.settings !== undefined) settingsCache = { ...settingsCache, ...status.settings }
+    if (!settingsTouched && status.settings !== undefined) settingsCache = { ...settingsCache, ...status.settings }
   } catch (error) {
     log('warn', 'settings-refresh-failed', errorFields(error))
   }
@@ -349,6 +350,7 @@ function observeTrigger(session, event) {
       thresholds: undefined,
       feedbackRuleIds: [],
       feedbackKind: '',
+      feedbackArm: '',
       feedbackSent: false,
       prompt: '',
       preset: typeof session?.header?.agentPreset === 'string' ? session.header.agentPreset : '',
@@ -384,6 +386,7 @@ function observeTrigger(session, event) {
         tokens: state.tokens,
         steps: state.steps,
         kind: state.feedbackKind,
+        arm: state.feedbackArm || 'on',
         outcome: typeof data.reason === 'object' ? data.reason?.kind ?? '' : String(data.reason ?? ''),
       }))
     }
@@ -629,12 +632,18 @@ async function mutate(body) {
     return panelFor(range)
   }
   if (action === 'updateSettings') {
+    settingsTouched = true
+    if (typeof body.triggerEnabled === 'boolean') settingsCache.triggerEnabled = body.triggerEnabled
+    if (typeof body.hardGuardEnabled === 'boolean') settingsCache.hardGuardEnabled = body.hardGuardEnabled
+    if (typeof body.hardGuardMode === 'string') settingsCache.hardGuardMode = body.hardGuardMode
+    if (typeof body.experimentEnabled === 'boolean') settingsCache.experimentEnabled = body.experimentEnabled
     const result = await core('settings', {
       autoBackfill: typeof body.autoBackfill === 'boolean' ? body.autoBackfill : undefined,
       promptChars: body.promptChars === undefined ? undefined : Number(body.promptChars),
       triggerEnabled: typeof body.triggerEnabled === 'boolean' ? body.triggerEnabled : undefined,
       hardGuardEnabled: typeof body.hardGuardEnabled === 'boolean' ? body.hardGuardEnabled : undefined,
       hardGuardMode: typeof body.hardGuardMode === 'string' ? body.hardGuardMode : undefined,
+      experimentEnabled: typeof body.experimentEnabled === 'boolean' ? body.experimentEnabled : undefined,
     })
     if (result.settings !== undefined) settingsCache = { ...settingsCache, ...result.settings }
     return panelFor(range)
@@ -822,13 +831,35 @@ export function apply(ctx) {
     const match = await matchRules(state.prompt, state.preset)
     if (payload.signal?.aborted) return decision
     state.lastTriggerStep = step
-    const hint = triggerHint(reason, match)
     state.feedbackKind = 'trigger'
     state.feedbackRuleIds = [...new Set([...state.feedbackRuleIds, ...(match.rules ?? []).map(rule => rule.id)])]
+    const arm = settingsCache.experimentEnabled === true ? (Math.random() < 0.5 ? 'treatment' : 'control') : 'on'
+    state.feedbackArm = arm
+    if (arm === 'control') {
+      const record = {
+        time: new Date().toISOString(),
+        sessionId,
+        step,
+        kind: 'trigger-control',
+        reason,
+        steps: state.steps,
+        failures: state.failures,
+        reasoning: state.reasoning,
+        tokens: state.tokens,
+        chars: 0,
+        signature: match.signature,
+        matchedRules: (match.rules ?? []).map(rule => rule.id),
+      }
+      recentTriggers = [record, ...recentTriggers].slice(0, 10)
+      log('info', 'trigger-control', record)
+      return decision
+    }
+    const hint = triggerHint(reason, match)
     const record = {
       time: new Date().toISOString(),
       sessionId,
       step,
+      kind: 'trigger-fired',
       reason,
       steps: state.steps,
       failures: state.failures,
@@ -837,6 +868,7 @@ export function apply(ctx) {
       chars: hint.length,
       signature: match.signature,
       matchedRules: (match.rules ?? []).map(rule => rule.id),
+      arm,
     }
     recentTriggers = [record, ...recentTriggers].slice(0, 10)
     log('info', 'trigger-fired', record)

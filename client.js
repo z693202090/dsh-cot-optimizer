@@ -55,6 +55,7 @@ window.__ModuleLoader__.load({
       injectionEmpty: '没有启用的规则，暂不注入。',
       ruleEffect: '启用后 {afterTurns} 轮平均 {afterAvg} token；启用前 {beforeTurns} 轮平均 {beforeAvg}（{delta}）',
       ruleTriggerEffect: '触发 {turns} 轮，触发轮均值 {avg} token（相对组均值 {delta}）',
+      ruleAbEffect: 'A/B：处理 {treatmentTurns} 轮均值 {treatmentAvg}，对照 {controlTurns} 轮均值 {controlAvg}（{delta}）',
       ruleEffectNoData: '启用后还没有足够轮次用于对比',
       effectGlobal: '全局口径',
       effectGroup: '同任务口径',
@@ -99,6 +100,8 @@ window.__ModuleLoader__.load({
       hardGuardMode: '硬保护模式',
       hardGuardWarn: '仅告警（不中断）',
       hardGuardCancel: '取消当前回合并重规划',
+      experimentEnabled: 'A/B 评估（L1/L2，实验）',
+      experimentHint: '默认关闭；开启后仅对 L1/L2 触发做 50/50 随机对照：一半照常提示，一半只记录不提示；L3 不参与。',
       untrustedBadge: '未审阅',
       markTrusted: '标记已审阅',
       untrustedInfo: '未审阅 {count} 条规则不会注入',
@@ -212,6 +215,7 @@ window.__ModuleLoader__.load({
       injectionEmpty: 'No enabled rules; nothing is injected.',
       ruleEffect: 'After enabling: {afterTurns} turns avg {afterAvg} tokens; before: {beforeTurns} turns avg {beforeAvg} ({delta})',
       ruleTriggerEffect: 'Triggered {turns} turns; triggered avg {avg} tokens (vs group avg {delta})',
+      ruleAbEffect: 'A/B: treatment {treatmentTurns} turns avg {treatmentAvg}; control {controlTurns} turns avg {controlAvg} ({delta})',
       ruleEffectNoData: 'Not enough turns after enabling to compare yet',
       effectGlobal: 'global scope',
       effectGroup: 'same-task scope',
@@ -258,6 +262,8 @@ window.__ModuleLoader__.load({
       hardGuardMode: 'Hard guard mode',
       hardGuardWarn: 'Warn only (no interrupt)',
       hardGuardCancel: 'Cancel turn and replan',
+      experimentEnabled: 'A/B evaluation (L1/L2, experimental)',
+      experimentHint: 'Off by default; when enabled, L1/L2 triggers are 50/50 randomized: half get the hint, half are recorded without a hint. L3 is excluded.',
       untrustedBadge: 'unreviewed',
       markTrusted: 'Mark reviewed',
       untrustedInfo: '{count} unreviewed rules are not injected',
@@ -504,6 +510,17 @@ window.__ModuleLoader__.load({
               : `${effect.triggeredDeltaPct > 0 ? '+' : ''}${effect.triggeredDeltaPct}%`,
           })
         : null
+      const abLine = effect?.treatmentTurns > 0 && effect?.controlTurns > 0
+        ? format(t('ruleAbEffect'), {
+            treatmentTurns: effect.treatmentTurns,
+            treatmentAvg: number(effect.treatmentAvg),
+            controlTurns: effect.controlTurns,
+            controlAvg: number(effect.controlAvg),
+            delta: effect.abDeltaPct === null || effect.abDeltaPct === undefined
+              ? '—'
+              : `${effect.abDeltaPct > 0 ? '+' : ''}${effect.abDeltaPct}%`,
+          })
+        : null
       return h('li', { className: 'dsh-cot-rule', 'data-enabled': rule.enabled ? 'true' : 'false' },
         h('div', { className: 'dsh-cot-rule-main' },
           h('div', { className: 'dsh-cot-rule-top' },
@@ -517,6 +534,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'dsh-cot-rule-scope' }, format(t('scopeLabel'), { scope: rule.signature === '' ? t('globalScope') : rule.signature })),
           effectLine === null ? null : h('p', { className: 'dsh-cot-rule-effect' }, effectLine),
           triggerLine === null ? null : h('p', { className: 'dsh-cot-rule-effect' }, triggerLine),
+          abLine === null ? null : h('p', { className: 'dsh-cot-rule-effect' }, abLine),
           confirming
             ? h('p', { className: 'dsh-cot-rule-text', role: 'alert' }, t('deleteConfirm'))
             : null,
@@ -881,6 +899,16 @@ window.__ModuleLoader__.load({
                 h('span', null, t('hardGuardEnabled')),
               ),
               h('span', { className: 'dsh-cot-hint' }, t('hardGuardHint')),
+              h('label', { className: 'dsh-cot-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: data?.settings?.experimentEnabled === true,
+                  disabled: busy || !hasData,
+                  onChange: event => void updateSettings({ experimentEnabled: event.target.checked }),
+                }),
+                h('span', null, t('experimentEnabled')),
+              ),
+              h('span', { className: 'dsh-cot-hint' }, t('experimentHint')),
               h('label', { className: 'dsh-cot-check' },
                 h('span', null, t('hardGuardMode')),
                 h('select', {
