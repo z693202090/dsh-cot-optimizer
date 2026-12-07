@@ -59,6 +59,7 @@ try {
   check('panel groups by signature', panel.groups.length === 1 && panel.groups[0].signature === 'standard|测试任务 检查导出')
   check('token total includes cache read', panel.totals.tokens === 170, panel.totals)
   check('bucket computed', panel.groups[0].buckets[0].id === 'le5' && panel.groups[0].buckets[0].turns === 1)
+  check('settings default off', panel.settings?.autoBackfill === false && panel.settings?.triggerEnabled === false)
   check('prompt truncated to 200', panel.groups[0].samples[0].prompt === '测试任务：检查导出')
 
   const manual = call('rules', { action: 'create', source: 'manual', title: '手工', text: '手工规则' }).rule

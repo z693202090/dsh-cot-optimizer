@@ -221,6 +221,14 @@ let cachedInjection = ''
 let commandRegistered = false
 let backfillRunning = false
 let workspaceCwd = ''
+let settingsCache = { triggerEnabled: false }
+let recentTriggers = []
+const triggerStates = new Map()
+const TRIGGER_MAX_STEPS = 12
+const TRIGGER_MAX_FAILURES = 2
+const TRIGGER_MAX_REASONING = 40_000
+const TRIGGER_REPEAT_CALLS = 3
+const TRIGGER_COOLDOWN_STEPS = 6
 
 function invokeAt(command, payload, targetState) {
   if (Date.now() < spawnBlockedUntil) {
@@ -298,6 +306,80 @@ async function refreshInjection() {
   }
 }
 
+async function refreshSettings() {
+  try {
+    const status = await core('status', {})
+    if (status.settings !== undefined) settingsCache = { ...settingsCache, ...status.settings }
+  } catch (error) {
+    log('warn', 'settings-refresh-failed', errorFields(error))
+  }
+}
+
+function messageText(content) {
+  if (!Array.isArray(content)) return ''
+  return content.filter(block => block?.type === 'text').map(block => block.text ?? '').join('\n')
+}
+
+function reasoningChars(content) {
+  if (!Array.isArray(content)) return 0
+  return content
+    .filter(block => block?.type === 'reasoning')
+    .map(block => [...(block.text ?? '')].length)
+    .reduce((sum, length) => sum + length, 0)
+}
+
+function observeTrigger(session, event) {
+  const sessionId = session?.id
+  if (typeof sessionId !== 'string') return
+  const data = event?.data ?? {}
+  if (event.type === 'turn/start') {
+    triggerStates.set(sessionId, {
+      turn: data.turn,
+      steps: 0,
+      failures: 0,
+      reasoning: 0,
+      tokens: 0,
+      lastToolKey: '',
+      repeats: 0,
+      lastTriggerStep: Number.NEGATIVE_INFINITY,
+    })
+    return
+  }
+  const state = triggerStates.get(sessionId)
+  if (state === undefined) return
+  if (event.type === 'step/start') state.steps++
+  else if (event.type === 'assistant/message') {
+    state.reasoning += reasoningChars(data.message?.content)
+    const usage = data.usage ?? {}
+    state.tokens += Number(usage.inputTokens ?? 0) + Number(usage.outputTokens ?? 0) + Number(usage.cacheReadTokens ?? 0)
+  } else if (event.type === 'tool/call') {
+    const key = `${data.name ?? 'unknown'}:${JSON.stringify(data.args ?? data.input ?? {})}`.slice(0, 300)
+    if (key === state.lastToolKey) state.repeats++
+    else {
+      state.lastToolKey = key
+      state.repeats = 1
+    }
+  } else if (event.type === 'tool/result') {
+    if (data.message?.isError === true || data.error !== undefined) state.failures++
+  }
+}
+
+function triggerReason(state, step) {
+  if (state === undefined) return null
+  if (state.steps >= TRIGGER_MAX_STEPS) return `步数 ${state.steps}（建议 ≤${TRIGGER_MAX_STEPS}）`
+  if (state.failures >= TRIGGER_MAX_FAILURES) return `工具失败 ${state.failures} 次`
+  if (state.reasoning >= TRIGGER_MAX_REASONING) return `推理 ${state.reasoning} 字符`
+  if (state.repeats >= TRIGGER_REPEAT_CALLS) return `重复工具调用 ${state.repeats} 次`
+  return null
+}
+
+function triggerHint(reason) {
+  return [
+    `[cot-optimizer 监控] 本回合${reason}，已超过建议的短路径预算。`,
+    '请先用 3–5 行写出结论与剩余步骤计划，再继续；避免重复相同的工具调用或无新信息的复读。',
+  ].join('\n')
+}
+
 function liveSessionViews(recent) {
   const agents = ctxRef?.get?.('agents')
   if (agents === undefined || typeof agents.list !== 'function') return []
@@ -339,6 +421,7 @@ async function panelFor(range) {
       logPath: logFile,
       lastError,
       recentErrors,
+      recentTriggers,
       coreBlockedUntil: spawnBlockedUntil || null,
     },
   }
@@ -469,10 +552,12 @@ async function mutate(body) {
     return panelFor(range)
   }
   if (action === 'updateSettings') {
-    await core('settings', {
+    const result = await core('settings', {
       autoBackfill: typeof body.autoBackfill === 'boolean' ? body.autoBackfill : undefined,
       promptChars: body.promptChars === undefined ? undefined : Number(body.promptChars),
+      triggerEnabled: typeof body.triggerEnabled === 'boolean' ? body.triggerEnabled : undefined,
     })
+    if (result.settings !== undefined) settingsCache = { ...settingsCache, ...result.settings }
     return panelFor(range)
   }
   if (action === 'deleteSession') {
@@ -563,10 +648,12 @@ export function apply(ctx) {
   if (logFile === '') configureLog(dirname(statePath))
   log('info', 'plugin-apply', { statePath, workspaceRoot, core: CORE })
   fireAndForget('injection-refresh', refreshInjection())
+  fireAndForget('settings-refresh', refreshSettings())
 
   ctx.effect(() => ctx.on('session/event', (session, event) => {
     const sessionId = session?.id
     if (typeof sessionId !== 'string') return
+    observeTrigger(session, event)
     if (typeof session?.header?.cwd === 'string' && session.header.cwd !== '') workspaceCwd = session.header.cwd
     const data = event?.data ?? {}
     const turn = typeof data.turn === 'number' ? data.turn : undefined
@@ -586,8 +673,50 @@ export function apply(ctx) {
 
   ctx.effect(() => ctx.on('session/disposed', session => {
     if (typeof session?.id !== 'string') return
+    triggerStates.delete(session.id)
     for (const key of [...liveTurns.keys()]) if (key.startsWith(`${session.id}#`)) liveTurns.delete(key)
   }), 'cot-optimizer: live cleanup')
+
+  ctx.effect(() => ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next()
+    if (decision.kind === 'reject' || payload.signal?.aborted) return decision
+    if (settingsCache.triggerEnabled !== true) return decision
+    const sessionId = payload.agent?.id
+    if (typeof sessionId !== 'string') return decision
+    const state = triggerStates.get(sessionId)
+    if (state === undefined) return decision
+    const step = typeof payload.step === 'number' ? payload.step : state.steps
+    if (step - state.lastTriggerStep < TRIGGER_COOLDOWN_STEPS) return decision
+    const reason = triggerReason(state, step)
+    if (reason === null) return decision
+    state.lastTriggerStep = step
+    const hint = triggerHint(reason)
+    const record = {
+      time: new Date().toISOString(),
+      sessionId,
+      step,
+      reason,
+      steps: state.steps,
+      failures: state.failures,
+      reasoning: state.reasoning,
+      tokens: state.tokens,
+      chars: hint.length,
+    }
+    recentTriggers = [record, ...recentTriggers].slice(0, 10)
+    log('info', 'trigger-fired', record)
+    return {
+      ...decision,
+      messages: [
+        ...(decision.messages ?? []),
+        {
+          id: randomUUID(),
+          role: 'user',
+          content: [{ type: 'text', text: hint }],
+          source: { kind: 'user' },
+        },
+      ],
+    }
+  }), 'cot-optimizer: trigger monitor')
 
   ctx.effect(() => ctx.systemPrompt.context({
     name: 'cot-optimizer',
@@ -637,7 +766,7 @@ export function apply(ctx) {
           statePath,
           commandRegistered,
           backfill: { ...status.backfill, running: backfillRunning },
-          diagnostics: { logPath: logFile, lastError, recentErrors, coreBlockedUntil: spawnBlockedUntil || null },
+          diagnostics: { logPath: logFile, lastError, recentErrors, recentTriggers, coreBlockedUntil: spawnBlockedUntil || null },
         }
       }
       if (action === 'backfill') {

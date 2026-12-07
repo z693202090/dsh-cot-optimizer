@@ -248,15 +248,16 @@ static json emptyState() {
       {"version", 1},
       {"records", json::array()},
       {"rules", json::array()},
-      {"settings", {{"autoBackfill", false}, {"promptChars", 200}}},
+      {"settings", {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}}},
       {"backfill", {{"status", "idle"}, {"scanned", 0}, {"recorded", 0}, {"failed", 0}, {"startedAt", nullptr}, {"finishedAt", nullptr}}},
   };
 }
 
 static json normalizeSettings(const json& raw) {
-  json settings = {{"autoBackfill", false}, {"promptChars", 200}};
+  json settings = {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}};
   if (raw.is_object()) {
     if (raw.contains("autoBackfill") && raw["autoBackfill"].is_boolean()) settings["autoBackfill"] = raw["autoBackfill"];
+    if (raw.contains("triggerEnabled") && raw["triggerEnabled"].is_boolean()) settings["triggerEnabled"] = raw["triggerEnabled"];
     if (raw.contains("promptChars") && raw["promptChars"].is_number()) {
       int value = raw["promptChars"].get<int>();
       settings["promptChars"] = std::max(0, std::min(200, value));
@@ -990,6 +991,7 @@ static json dispatch(const std::string& command, const json& input) {
   }
   if (command == "settings") {
     if (input.contains("autoBackfill") && input["autoBackfill"].is_boolean()) state["settings"]["autoBackfill"] = input["autoBackfill"];
+    if (input.contains("triggerEnabled") && input["triggerEnabled"].is_boolean()) state["settings"]["triggerEnabled"] = input["triggerEnabled"];
     if (input.contains("promptChars") && input["promptChars"].is_number()) {
       int value = input["promptChars"].get<int>();
       state["settings"]["promptChars"] = std::max(0, std::min(200, value));

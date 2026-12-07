@@ -42,7 +42,7 @@ writeFileSync(join(home, 'cot-optimizer', 'state.json'), JSON.stringify({
   backfill: { status: 'done', scanned: 1, recorded: 4, failed: 0, startedAt: 1, finishedAt: 2 },
 }), 'utf8')
 
-const captured = { routes: [], tools: [], commands: [], sent: [] }
+const captured = { routes: [], tools: [], commands: [], sent: [], handlers: {} }
 const agent = { id: 'session-p', status: 'idle', session: { header: { origin: 'main', createdAt: 1 } }, followup(message) { captured.sent.push(message) } }
 const services = {
   tools: { register(definition) { captured.tools.push(definition); return () => {} } },
@@ -55,7 +55,7 @@ const services = {
 }
 const ctx = {
   effect(callback) { callback(); return () => {} },
-  on() { return () => {} },
+  on(event, handler) { (captured.handlers[event] ??= []).push(handler); return () => {} },
   get(name) { return services[name] },
   inject(deps, callback) { if (deps.every(dep => services[dep] !== undefined)) return callback(ctx); return undefined },
   ...services,
@@ -112,6 +112,24 @@ try {
 
   const updated = await call(route, 'POST', { action: 'updateSettings', promptChars: 0 })
   check('settings update through core', updated.json.settings?.promptChars === 0, updated.json.settings)
+
+  const triggered = await call(route, 'POST', { action: 'updateSettings', triggerEnabled: true })
+  check('trigger setting enabled', triggered.json.settings?.triggerEnabled === true, triggered.json.settings)
+  const onSession = captured.handlers['session/event']?.[0]
+  const onPreStep = captured.handlers['agent/pre-step']?.[0]
+  check('trigger handlers registered', onSession !== undefined && onPreStep !== undefined)
+  const session = { id: 'session-p', header: { cwd: process.cwd() } }
+  onSession(session, { type: 'turn/start', data: { turn: 2 } })
+  for (let step = 0; step < 13; step++) onSession(session, { type: 'step/start', data: { turn: 2 } })
+  onSession(session, { type: 'tool/result', data: { message: { isError: true } } })
+  onSession(session, { type: 'tool/result', data: { message: { isError: true } } })
+  const decision = await onPreStep({
+    agent: { id: 'session-p' },
+    messages: [],
+    step: 14,
+    signal: { aborted: false },
+  }, async () => ({ kind: 'continue', messages: [] }))
+  check('trigger injects one short hint', decision.messages?.length === 1 && decision.messages[0].content[0].text.includes('cot-optimizer 监控'), decision)
 
   const deleted = await call(route, 'POST', { action: 'deleteSession', sessionId: 'session-p' })
   check('deleteSession through core', deleted.json.deletedSession?.removed === 4 && deleted.json.records === 0, deleted.json.deletedSession)
