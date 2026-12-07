@@ -2,7 +2,7 @@
 
 [![check](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/z693202090/dsh-cot-optimizer/actions/workflows/check.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-2.0.6-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.6)
+[![version](https://img.shields.io/badge/version-2.0.7-blue.svg)](https://github.com/z693202090/dsh-cot-optimizer/releases/tag/v2.0.7)
 [![DSH plugin](https://img.shields.io/badge/DSH-plugin-6f42c1.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
 记录不同思维链路径执行类似任务时的 token 消耗，归纳成可复核、可开关的执行规则，并把启用的规则注入后续请求的系统提示。
@@ -120,7 +120,7 @@ Linux/macOS 需按主机平台设置 `COT_CORE` 指向编译出的二进制；Wi
 | 回填与隐私 | 自动回填开关（默认关）、任务提示保存长度（0–200，默认 200）、**触发式优化 L1/L2 开关**、**硬保护 L3 开关与模式（均默认关；触发模式开启后暂停常驻注入）**；只影响之后的记录 |
 | 模型总结 | 目标会话下拉（自动=最近活跃）+「让模型总结」按钮，直接触发 `/cot-rules`；无运行会话时禁用 |
 | 注入预览 | 展开可见最终注入文本与字符数；覆盖/未审阅规则会显示抑制与未注入条数；超过 6000 字符会标注截断 |
-| 规则效果 | 已启用规则显示启用前后平均 token 与差值（同任务口径 / 全局口径） |
+| 规则效果 | 已启用规则显示启用前后平均 token 与差值；有触发记录时额外显示触发轮数、触发轮均值与相对组均值 |
 | 工具与命令 | 页脚可展开查看 `cot_optimizer` 动作与 `/cot-rules` 说明 |
 | 数据 | 导出 JSON；清空记录（二次确认，移除启发式规则） |
 
@@ -207,6 +207,16 @@ cot_optimizer { action: "rules", ruleId: "r-...", text: "..." }    # 更新
 
 这是 L1/L2/L3 原型：软提示 + 定向规则 + 可选硬保护；步数阈值按任务签名自适应，但样本少时仍回退到固定值。
 
+## 触发反馈与规则效果
+
+- 触发（L1/L2）或硬保护（L3）命中后，插件在 `turn/end` 把匹配到的规则与最终 token/步数写回 core。
+- core 在 `state.ruleStats` 累计每个规则的触发轮数、token 与步数；面板「规则效果」额外显示：
+  - 触发轮数
+  - 触发轮平均 token
+  - 相对同签名组均值的差值
+- 这是**观察性归因**：触发不是随机分配，触发轮通常本来就更长/更难，所以“触发轮更贵”不代表规则无效；要判断因果仍需 A/B 或 holdout。
+- 反馈只保存规则 id、token、步数与结果，不保存提示原文。
+
 ## 日志与错误处理
 
 - 日志文件：`<workspace>/.cot-optimizer/plugin.log`（JSON Lines；超过 1 MB 轮换为 `.1`）。
@@ -221,7 +231,7 @@ cot_optimizer { action: "rules", ruleId: "r-...", text: "..." }    # 更新
 - 每步只使用 `assistant/message.usage`（最终尝试的 usage）；同一步内失败重试的 token 只记录次数，不计入 token 合计。
 - 回填读取全部会话日志，首次运行可能较慢；现在**默认关闭**，可手动触发或在设置里开启；可重复触发（自动去重）。
 - 任务分组是词法启发式，不做语义聚类；需要时可手工在面板里按组写规则。
-- 规则效果是观察性对比（按启用时间切分），样本少、混杂因素多时不能证明因果；同任务口径只适用于带签名的启发式规则，手工/模型规则按全局口径。
+- 规则效果是观察性对比（按启用时间切分），样本少、混杂因素多时不能证明因果；同任务口径只适用于带签名的启发式规则，手工/模型规则按全局口径。触发轮次同样不是随机分配，触发效果只能作为参考。
 - 规则注入会影响所有会话的系统提示；启用前请确认内容，停用后下一轮生效。
 - 推理字符数是代理指标；`reasoningTokens` 以路由上报为准（当前路由可能为 0）。
 - 面板与 `/cot-rules` 都依赖当前组合提供 `commands`/`webServer`/`connection` 服务；缺少时工具仍可用，但面板或命令不可用。

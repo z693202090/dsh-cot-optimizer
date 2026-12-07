@@ -248,6 +248,7 @@ static json emptyState() {
       {"version", 1},
       {"records", json::array()},
       {"rules", json::array()},
+      {"ruleStats", json::object()},
       {"settings", {{"autoBackfill", false}, {"promptChars", 200}, {"triggerEnabled", false}, {"hardGuardEnabled", false}, {"hardGuardMode", "warn"}}},
       {"backfill", {{"status", "idle"}, {"scanned", 0}, {"recorded", 0}, {"failed", 0}, {"startedAt", nullptr}, {"finishedAt", nullptr}}},
   };
@@ -318,6 +319,7 @@ static json loadState(const std::string& path) {
       state["rules"] = rules;
     }
     state["settings"] = normalizeSettings(parsed.value("settings", json::object()));
+    if (parsed.contains("ruleStats") && parsed["ruleStats"].is_object()) state["ruleStats"] = parsed["ruleStats"];
     if (parsed.contains("backfill") && parsed["backfill"].is_object()) {
       for (auto it = parsed["backfill"].begin(); it != parsed["backfill"].end(); ++it) state["backfill"][it.key()] = it.value();
     }
@@ -748,9 +750,12 @@ static json ruleEffects(const json& state, const json& records) {
                             : rule.value("createdAt", int64_t(0));
     std::string signature = rule.value("signature", "");
     int64_t beforeTurns = 0, afterTurns = 0, beforeTokens = 0, afterTokens = 0;
+    int64_t overallTurns = 0, overallTokens = 0;
     for (const auto& record : records) {
       if (!signature.empty() && record.value("signature", "") != signature) continue;
       int64_t endedAt = record.value("endedAt", int64_t(0));
+      overallTurns++;
+      overallTokens += totalTokens(record);
       if (endedAt < enabledAt) { beforeTurns++; beforeTokens += totalTokens(record); }
       else { afterTurns++; afterTokens += totalTokens(record); }
     }
@@ -760,7 +765,21 @@ static json ruleEffects(const json& state, const json& records) {
     if (!beforeAvg.is_null() && !afterAvg.is_null() && beforeAvg.get<int64_t>() > 0) {
       delta = static_cast<int64_t>(std::llround((static_cast<double>(afterAvg.get<int64_t>()) / beforeAvg.get<int64_t>() - 1) * 100));
     }
-    effects[rule.value("id", "")] = {
+    const std::string id = rule.value("id", "");
+    const json stats = state["ruleStats"].contains(id) && state["ruleStats"][id].is_object()
+                           ? state["ruleStats"][id]
+                           : json::object();
+    const int64_t triggeredTurns = stats.value("triggeredTurns", int64_t(0));
+    json triggeredAvg = nullptr;
+    json triggeredDelta = nullptr;
+    if (triggeredTurns > 0) {
+      triggeredAvg = static_cast<int64_t>(std::llround(static_cast<double>(stats.value("tokens", int64_t(0))) / triggeredTurns));
+      if (overallTurns > 0 && overallTokens > 0) {
+        const int64_t overallAvg = static_cast<int64_t>(std::llround(static_cast<double>(overallTokens) / overallTurns));
+        if (overallAvg > 0) triggeredDelta = static_cast<int64_t>(std::llround((static_cast<double>(triggeredAvg.get<int64_t>()) / overallAvg - 1) * 100));
+      }
+    }
+    effects[id] = {
         {"scope", signature.empty() ? "global" : "group"},
         {"enabledAt", enabledAt},
         {"beforeTurns", beforeTurns},
@@ -768,6 +787,9 @@ static json ruleEffects(const json& state, const json& records) {
         {"afterTurns", afterTurns},
         {"afterAvg", afterAvg},
         {"deltaPct", delta},
+        {"triggeredTurns", triggeredTurns},
+        {"triggeredAvg", triggeredAvg},
+        {"triggeredDeltaPct", triggeredDelta},
     };
   }
   return effects;
@@ -1048,6 +1070,25 @@ static json dispatch(const std::string& command, const json& input) {
     state["rules"] = rules;
     save();
     return {{"created", generated.size()}, {"removed", previous.size()}, {"keptEnabled", keptEnabled}};
+  }
+  if (command == "feedback") {
+    int64_t tokens = num(input, "tokens");
+    int64_t steps = num(input, "steps");
+    if (input.contains("ruleIds") && input["ruleIds"].is_array()) {
+      for (const auto& item : input["ruleIds"]) {
+        if (!item.is_string()) continue;
+        const std::string id = item.get<std::string>();
+        if (id.empty() || id.size() > 64) continue;
+        if (!state["ruleStats"][id].is_object()) state["ruleStats"][id] = json::object();
+        auto& stats = state["ruleStats"][id];
+        stats["triggeredTurns"] = stats.value("triggeredTurns", int64_t(0)) + 1;
+        stats["tokens"] = stats.value("tokens", int64_t(0)) + tokens;
+        stats["steps"] = stats.value("steps", int64_t(0)) + steps;
+        stats["lastTriggeredAt"] = nowMs();
+      }
+    }
+    save();
+    return {{"ruleStats", state["ruleStats"]}};
   }
   if (command == "settings") {
     if (input.contains("autoBackfill") && input["autoBackfill"].is_boolean()) state["settings"]["autoBackfill"] = input["autoBackfill"];
